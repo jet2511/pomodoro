@@ -304,8 +304,8 @@ export function updateTask(taskId: string, title: string, estPomodoros: string |
     const trimmedTitle = title.trim().substring(0, 200);
     if (!trimmedTitle) return false;
 
-    const parsedEst = typeof estPomodoros === 'string' ? parseInt(estPomodoros, 10) : estPomodoros;
-    const clampedEst = Math.min(100, Math.max(1, Number.isNaN(parsedEst) ? task.estPomodoros : parsedEst));
+    const parsedEst = typeof estPomodoros === 'string' ? parseInt(estPomodoros, 10) : Math.trunc(estPomodoros);
+    const clampedEst = Math.min(100, Math.max(1, Number.isFinite(parsedEst) ? parsedEst : task.estPomodoros));
 
     const hasChanged = task.title !== trimmedTitle || task.estPomodoros !== clampedEst;
     if (!hasChanged) {
@@ -347,12 +347,12 @@ export function renderTasks(): void {
     }
 
     const activeTasks = state.tasks.filter(t => !t.isArchived && !t.deletedAt);
-    if (editingTaskId && !activeTasks.some(t => t.id === editingTaskId)) {
-        editingTaskId = null;
-    }
     const filteredTasks = state.selectedCategoryFilter === 'all'
         ? activeTasks
         : activeTasks.filter(t => (t.categoryId || 'cat_general') === state.selectedCategoryFilter);
+    if (editingTaskId && !filteredTasks.some(t => t.id === editingTaskId)) {
+        editingTaskId = null;
+    }
 
     updateArchiveBadgeCount();
 
@@ -445,56 +445,60 @@ export function renderTasks(): void {
                 item = undefined;
             }
             if (!item) {
-            item = document.createElement('div');
-            item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
-            item.innerHTML = `
-                <div class="task-check" data-action="toggle" data-id="${task.id}" title="Toggle completion">
-                    <svg viewBox="0 0 448 512" width="14" height="14" fill="currentColor"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"/></svg>
-                </div>
-                <div class="task-content" data-action="activate" data-id="${task.id}" draggable="true">
-                    <div class="task-text">${titleWithBadge}</div>
-                    <div class="task-stats">${statsText}</div>
-                </div>
-                <div class="task-actions">
-                    ${actionsHtml}
-                </div>
-            `;
-            item.setAttribute('data-task-id', task.id);
-            item.addEventListener('dragstart', (e: DragEvent) => {
-                if (item) item.classList.add('dragging');
-                if (e && e.dataTransfer) {
-                    try { e.dataTransfer.setData('text/plain', task.id); } catch (_) {}
-                    e.dataTransfer.effectAllowed = 'move';
-                }
-            });
-            item.addEventListener('dragend', () => {
-                if (item) {
-                    item.classList.remove('dragging');
-                    document.querySelectorAll('.task-item').forEach(el => el.classList.remove('drag-over'));
-                }
-            });
-            item.addEventListener('dragover', (e: DragEvent) => {
-                e.preventDefault();
-                if (item) {
+                item = document.createElement('div');
+                item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
+                item.innerHTML = `
+                    <div class="task-check" data-action="toggle" data-id="${task.id}" title="Toggle completion">
+                        <svg viewBox="0 0 448 512" width="14" height="14" fill="currentColor"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"/></svg>
+                    </div>
+                    <div class="task-content" data-action="activate" data-id="${task.id}" draggable="true">
+                        <div class="task-text">${titleWithBadge}</div>
+                        <div class="task-stats">${statsText}</div>
+                    </div>
+                    <div class="task-actions">
+                        ${actionsHtml}
+                    </div>
+                `;
+                item.setAttribute('data-task-id', task.id);
+                item.addEventListener('dragstart', (e: DragEvent) => {
+                    if (!item || item.classList.contains('editing')) {
+                        e.preventDefault();
+                        return;
+                    }
+                    item.classList.add('dragging');
+                    if (e && e.dataTransfer) {
+                        try { e.dataTransfer.setData('text/plain', task.id); } catch (_) {}
+                        e.dataTransfer.effectAllowed = 'move';
+                    }
+                });
+                item.addEventListener('dragend', () => {
+                    if (item) {
+                        item.classList.remove('dragging');
+                        document.querySelectorAll('.task-item').forEach(el => el.classList.remove('drag-over'));
+                    }
+                });
+                item.addEventListener('dragover', (e: DragEvent) => {
+                    if (!item || item.classList.contains('editing')) return;
+                    e.preventDefault();
                     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
                     item.classList.add('drag-over');
-                }
-            });
-            item.addEventListener('dragleave', () => {
-                if (item) item.classList.remove('drag-over');
-            });
-            item.addEventListener('drop', (e: DragEvent) => {
-                e.preventDefault();
-                let draggedId = '';
-                if (e.dataTransfer) {
-                    try { draggedId = e.dataTransfer.getData('text/plain'); } catch (_) {}
-                }
-                if (!draggedId) {
-                    const draggingEl = document.querySelector('.task-item.dragging') as HTMLElement;
-                    if (draggingEl) draggedId = draggingEl.getAttribute('data-task-id') || '';
-                }
-                if (draggedId && draggedId !== task.id) reorderTasks(draggedId, task.id);
-            });
+                });
+                item.addEventListener('dragleave', () => {
+                    if (item) item.classList.remove('drag-over');
+                });
+                item.addEventListener('drop', (e: DragEvent) => {
+                    if (!item || item.classList.contains('editing')) return;
+                    e.preventDefault();
+                    let draggedId = '';
+                    if (e.dataTransfer) {
+                        try { draggedId = e.dataTransfer.getData('text/plain'); } catch (_) {}
+                    }
+                    if (!draggedId) {
+                        const draggingEl = document.querySelector('.task-item.dragging') as HTMLElement;
+                        if (draggingEl) draggedId = draggingEl.getAttribute('data-task-id') || '';
+                    }
+                    if (draggedId && draggedId !== task.id) reorderTasks(draggedId, task.id);
+                });
             } else {
                 item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
                 const textEl = item.querySelector('.task-text') as HTMLElement;

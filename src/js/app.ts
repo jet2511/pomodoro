@@ -78,6 +78,11 @@ elements.form.addEventListener('submit', (e: Event) => {
     }
 });
 
+function focusTaskEditButton(taskId: string): void {
+    const editBtn = elements.taskList.querySelector(`[data-action="edit"][data-id="${taskId}"]`) as HTMLElement | null;
+    editBtn?.focus();
+}
+
 function submitTaskEdit(taskId: string): void {
     const formEl = elements.taskList.querySelector(`.task-edit-form[data-edit-id="${taskId}"]`) as HTMLElement | null;
     if (!formEl) return;
@@ -90,9 +95,11 @@ function submitTaskEdit(taskId: string): void {
     if (!ok) {
         titleInput.focus();
         titleInput.classList.add('invalid');
+        titleInput.setAttribute('aria-invalid', 'true');
         return;
     }
     updateActiveTaskDisplay();
+    focusTaskEditButton(taskId);
 }
 
 elements.taskList.addEventListener('click', async (e: Event) => {
@@ -112,7 +119,9 @@ elements.taskList.addEventListener('click', async (e: Event) => {
 
     const cancelEditBtn = target.closest('[data-action="cancel-edit"]') as HTMLElement | null;
     if (cancelEditBtn) {
+        const editingId = getEditingTaskId();
         cancelEditingTask();
+        if (editingId) focusTaskEditButton(editingId);
         return;
     }
 
@@ -149,6 +158,7 @@ elements.taskList.addEventListener('click', async (e: Event) => {
 });
 
 elements.taskList.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.isComposing) return;
     const editingId = getEditingTaskId();
     if (!editingId) return;
     const target = e.target as HTMLElement;
@@ -161,6 +171,7 @@ elements.taskList.addEventListener('keydown', (e: KeyboardEvent) => {
         e.preventDefault();
         e.stopPropagation();
         cancelEditingTask();
+        focusTaskEditButton(editingId);
     }
 });
 
@@ -168,6 +179,7 @@ elements.taskList.addEventListener('input', (e: Event) => {
     const target = e.target as HTMLElement;
     if (target.classList.contains('task-edit-title-input')) {
         target.classList.remove('invalid');
+        target.removeAttribute('aria-invalid');
     }
 });
 
@@ -470,7 +482,9 @@ document.addEventListener('keydown', (e: KeyboardEvent) => {
         if (isCategoryOpen) closeCategoryModal();
         if (isArchiveOpen) elements.archiveModal.classList.add('hidden');
         if (!isSettingsOpen && !isAuthOpen && !isCategoryOpen && !isArchiveOpen && getEditingTaskId()) {
+            const editingId = getEditingTaskId();
             cancelEditingTask();
+            if (editingId) focusTaskEditButton(editingId);
             return;
         }
     }

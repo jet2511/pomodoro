@@ -102,4 +102,21 @@ describe('tasks & utils', () => {
         expect(updateTask(task.id, 'Should fail', 5)).toBe(false);
         expect(task.title).toBe('Temp');
     });
+
+    it('truncates decimal estPomodoros and ignores non-finite values', () => {
+        addTask('Decimal task', 3);
+        const task = state.tasks[0];
+
+        expect(updateTask(task.id, 'Decimal task', 3.7)).toBe(true);
+        expect(task.estPomodoros).toBe(3);
+
+        expect(updateTask(task.id, 'Decimal string', '4.9')).toBe(true);
+        expect(task.estPomodoros).toBe(4);
+
+        expect(updateTask(task.id, 'NaN keeps old', Number.NaN)).toBe(true);
+        expect(task.estPomodoros).toBe(4);
+
+        expect(updateTask(task.id, 'Infinity keeps old', Number.POSITIVE_INFINITY)).toBe(true);
+        expect(task.estPomodoros).toBe(4);
+    });
 });

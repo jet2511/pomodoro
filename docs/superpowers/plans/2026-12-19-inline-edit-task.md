@@ -11,6 +11,8 @@
 
 **Tech Stack:** TypeScript, Vanilla DOM, CSS Modules (custom properties + `data-theme="light"`), Vitest (unit test), Playwright (E2E test).
 
+> **Cập nhật sau triển khai:** Form inline edit thực tế dùng layout ngang 1 dòng (`flex-direction: row`) với `--clr-accent` / nền trắng để đồng bộ theme thay vì layout dọc 2 dòng (`#4F46E5`) nêu trong bản nháp này.
+
 ---
 
 ## File Structure
