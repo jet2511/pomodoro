@@ -1,6 +1,6 @@
 import { state, saveSettings as saveStateSettings, notifyStateChange } from './state';
 import { elements } from './elements';
-import { setMode } from './timer';
+import { applyDurationChange } from './timer';
 import { updateVolume } from './audio';
 
 export function applySettingsToUI(): void {
@@ -27,6 +27,7 @@ export function applyTheme(darkMode: boolean = state.settings.darkMode): void {
 }
 
 export function saveSettings(): void {
+    const previousMinutes = state.settings[state.mode];
     state.settings.pomodoro = Math.min(90, Math.max(1, parseInt(elements.inputs.pomodoro.value) || 25));
     state.settings.shortBreak = Math.min(30, Math.max(1, parseInt(elements.inputs.shortBreak.value) || 5));
     state.settings.longBreak = Math.min(60, Math.max(1, parseInt(elements.inputs.longBreak.value) || 15));
@@ -43,9 +44,7 @@ export function saveSettings(): void {
     applyTheme();
     updateVolume();
     
-    if (!state.isRunning) {
-        setMode(state.mode);
-    }
+    applyDurationChange(previousMinutes);
     notifyStateChange();
 }
 

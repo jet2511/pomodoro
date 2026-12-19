@@ -67,10 +67,14 @@ export function saveSettings() {
         state.focusHistory = newHistory;
     }
 
-    localStorage.setItem('pomodoro_settings', JSON.stringify({
-        settings: state.settings,
-        focusHistory: state.focusHistory
-    }));
+    try {
+        localStorage.setItem('pomodoro_settings', JSON.stringify({
+            settings: state.settings,
+            focusHistory: state.focusHistory
+        }));
+    } catch (e) {
+        console.error("Failed to save pomodoro_settings to localStorage", e);
+    }
 }
 
 export function resetLocalState() {

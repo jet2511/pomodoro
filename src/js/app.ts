@@ -36,7 +36,10 @@ timerEvents.onPomodoroStart = async () => {
 };
 
 taskEvents.onTaskActivated = () => {
-    setMode('pomodoro');
+    // Only leave a break; never restart a pomodoro that is paused or running
+    if (state.mode !== 'pomodoro') {
+        setMode('pomodoro');
+    }
     updateActiveTaskDisplay();
 };
 
