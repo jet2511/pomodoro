@@ -16,6 +16,7 @@ import { refreshIcons } from './modules/icons';
 // Setup Event Bridges
 timerEvents.onPomodoroComplete = () => {
     updateTaskPomodoros();
+    updateActiveTaskDisplay();
     updateStatsUI();
 };
 
@@ -26,6 +27,7 @@ timerEvents.onPomodoroStart = async () => {
         const wantsToSelect = await customConfirm(`No task selected. Start working on "${task.title}"?`);
         if (wantsToSelect) {
             setActiveTask(task.id);
+            updateActiveTaskDisplay();
         }
         return true; 
     } else {
