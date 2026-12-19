@@ -49,13 +49,6 @@ export async function initFirestore(): Promise<Firestore | null> {
     }
 }
 
-export async function initFirebase(): Promise<{ app: FirebaseApp, auth: Auth, db: Firestore, googleProvider: GoogleAuthProvider } | null> {
-    const authRes = await initFirebaseAuth();
-    const firestoreDb = await initFirestore();
-    if (!authRes || !firestoreDb) return null;
-    return { ...authRes, db: firestoreDb };
-}
-
 export function getAuthRef(): Auth | null { return auth; }
 export function getDbRef(): Firestore | null { return db; }
 export function getGoogleProviderRef(): GoogleAuthProvider | null { return googleProvider; }

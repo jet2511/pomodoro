@@ -104,7 +104,7 @@ function updateSyncUI(status: 'syncing' | 'synced' | 'error' | 'none'): void {
     const indicator = elements.syncIndicator;
     if (!indicator) return;
 
-    indicator.classList.remove('syncing', 'synced', 'error');
+    indicator.classList.remove('sync-active', 'syncing', 'synced', 'error');
     
     if (status === 'syncing') {
         indicator.textContent = 'Syncing...';

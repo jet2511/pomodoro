@@ -71,9 +71,6 @@ export const elements = {
     statTotalPomodoros: document.getElementById('stat-total-pomodoros') as HTMLElement,
     statTodayTime: document.getElementById('stat-today-time') as HTMLElement,
 
-    // Timer Section
-    timerSection: document.querySelector('.timer-section') as HTMLElement,
-
     // PiP
     pipBtn: document.getElementById('pip-btn') as HTMLButtonElement,
 

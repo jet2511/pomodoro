@@ -1,8 +1,9 @@
 import { state } from './state';
 import { elements } from './elements';
+import { getTodayKey } from './utils';
 
 export function updateStatsUI(): void {
-    const today = new Date().toLocaleDateString('en-CA');
+    const today = getTodayKey();
     const todayData = state.focusHistory[today] || { seconds: 0, pomodoros: 0 };
 
     // Calculate total pomodoros across all history

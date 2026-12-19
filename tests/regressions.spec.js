@@ -20,14 +20,15 @@ async function freshStart(page, initialSettings) {
     await page.clock.resume();
 }
 
-// force: skip Playwright's rAF-based stability check, which stalls under the fake clock
+// dispatchEvent: avoid coordinate misses from layout shift and Playwright's rAF-based stability check, which stalls under the fake clock
 async function toggleTimer(page) {
-    await page.locator('#main-btn').click({ force: true });
+    await page.locator('#main-btn').dispatchEvent('click');
 }
 
 async function addTask(page, title) {
     await page.locator('#task-input').fill(title);
     await page.locator('#task-input').press('Enter');
+    await expect(page.locator('.task-item', { hasText: title })).toBeVisible();
 }
 
 test.describe('Regressions', () => {
@@ -74,6 +75,7 @@ test.describe('Regressions', () => {
         await addTask(page, 'Task A');
         await addTask(page, 'Task B');
         await toggleTimer(page);
+        await expect(page.locator('#main-btn')).toHaveText('Pause');
         await page.clock.fastForward('00:30');
 
         await page.locator('.task-item', { hasText: 'Task B' }).locator('.task-title-text').click();
@@ -87,6 +89,7 @@ test.describe('Regressions', () => {
         await freshStart(page);
         await addTask(page, 'Task A');
         await toggleTimer(page);
+        await expect(page.locator('#main-btn')).toHaveText('Pause');
         await page.clock.fastForward('02:00');
         await toggleTimer(page); // pause
         const pausedAt = await page.locator('#time-display').textContent();
@@ -110,6 +113,7 @@ test.describe('Regressions', () => {
 
         await addTask(page, 'Task A');
         await toggleTimer(page);
+        await expect(page.locator('#main-btn')).toHaveText('Pause');
         await page.clock.fastForward('25:01');
         await expect(page.locator('body')).toHaveClass(/mode-longBreak/);
 

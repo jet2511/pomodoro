@@ -148,11 +148,6 @@ body.mode-longBreak .modal-content {
     background: #ffffff;
 }
 
-.inline-input {
-    width: 60px !important;
-    text-align: center;
-}
-
 option {
     background: #333;
     color: white;
