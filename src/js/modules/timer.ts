@@ -1,4 +1,4 @@
-import { state, notifyStateChange } from './state';
+import { state, notifyStateChange, saveSettings as persistSettings } from './state';
 import { elements } from './elements';
 import { toggleBackgroundSound, playAlarm } from './audio';
 import { customConfirm } from './utils';
@@ -65,7 +65,7 @@ export function formatTime(seconds: number): string {
 export function updateDisplay(): void {
     elements.timeDisplay.textContent = formatTime(state.timeRemaining);
     const totalTime = state.settings[state.mode] * 60;
-    const mathPercent = Math.max(0, state.timeRemaining / totalTime);
+    const mathPercent = Math.min(1, Math.max(0, state.timeRemaining / totalTime));
     const percentage = mathPercent * 100;
     setProgress(100 - percentage);
     document.title = `${formatTime(state.timeRemaining)} - ${getModeName(state.mode)}`;
@@ -110,6 +110,27 @@ export async function setMode(mode: 'pomodoro' | 'shortBreak' | 'longBreak'): Pr
     updateDisplay();
     updateStatusText();
     updateFavicon(mode);
+}
+
+/**
+ * Re-applies the current mode's duration after a settings change, but only when the
+ * timer is idle and untouched, so a paused session is never reset.
+ * @param previousMinutes - Duration (minutes) of the current mode before the change
+ */
+export function applyDurationChange(previousMinutes: number): void {
+    if (state.isRunning || state.settings[state.mode] === previousMinutes) return;
+    const untouched = state.timeRemaining === previousMinutes * 60;
+    if (untouched) {
+        if (autoStartTimeoutId !== null) {
+            // Update the upcoming auto-start session's duration without cancelling the countdown
+            state.timeRemaining = state.settings[state.mode] * 60;
+            updateDisplay();
+            return;
+        }
+        void setMode(state.mode);
+    } else {
+        updateDisplay();
+    }
 }
 
 function updateStatusText(): void {
@@ -250,14 +271,19 @@ function handleTimerComplete(isSkipped: boolean = false): void {
             state.focusHistory[today].seconds += elapsedSeconds;
             sessionAccumulatedMs = 0;
 
+            persistSettings(); // writes settings + focusHistory to localStorage
             notifyStateChange();
 
             // Notify tasks module via app.js
             timerEvents.onPomodoroComplete();
         }
 
-        if (state.pomodorosCompleted > 0 && state.pomodorosCompleted % state.settings.longBreakInterval === 0) {
-            if (!isSkipped) showNotification('Pomodoro Completed!', 'Time for a long break.');
+        // Only a completed (not skipped) pomodoro can earn a long break
+        const isLongBreakDue = !isSkipped
+            && state.pomodorosCompleted > 0
+            && state.pomodorosCompleted % state.settings.longBreakInterval === 0;
+        if (isLongBreakDue) {
+            showNotification('Pomodoro Completed!', 'Time for a long break.');
             setMode('longBreak');
         } else {
             if (!isSkipped) showNotification('Pomodoro Completed!', 'Time for a short break.');

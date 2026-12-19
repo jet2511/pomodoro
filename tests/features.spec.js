@@ -1,13 +1,11 @@
 import { test, expect } from '@playwright/test';
 
-const BASE_URL = process.env.POMODORO_BASE_URL ?? 'http://localhost:5174/pomodoro/';
-
 test.describe('FocusTimer Advanced Features', () => {
     test.beforeEach(async ({ page }) => {
         await page.addInitScript(() => {
             try { localStorage.clear(); } catch (_) {}
         });
-        await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+        await page.goto('./', { waitUntil: 'domcontentloaded' });
     });
 
     test('displays basic stats placeholders', async ({ page }) => {

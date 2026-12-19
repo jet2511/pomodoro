@@ -1,10 +1,8 @@
 import { test, expect } from '@playwright/test';
 
-const BASE_URL = process.env.POMODORO_BASE_URL ?? 'http://localhost:5174/pomodoro/';
-
 test.describe('PiP Shortcuts', () => {
     test.beforeEach(async ({ page }) => {
-        await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+        await page.goto('./', { waitUntil: 'domcontentloaded' });
     });
 
     test('keyboard shortcuts work in PiP mode', async ({ page }) => {

@@ -1,7 +1,5 @@
 import { test, expect } from '@playwright/test';
 
-const BASE_URL = process.env.POMODORO_BASE_URL ?? 'http://localhost:5174/pomodoro/';
-
 test.describe('Auth Console Warnings Check', () => {
     test('no Cross-Origin-Opener-Policy warnings on load and modal toggle', async ({ page }) => {
         const coopWarnings = [];
@@ -12,7 +10,7 @@ test.describe('Auth Console Warnings Check', () => {
             }
         });
 
-        await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+        await page.goto('./', { waitUntil: 'domcontentloaded' });
         await page.waitForTimeout(1000);
 
         // Open Auth modal

@@ -1,11 +1,12 @@
 import { User } from 'firebase/auth';
 import { getDbRef, initFirestore } from './firebase';
-import { state } from './state';
+import { state, sanitizeSettings } from './state';
+import { Settings } from '../types/index';
 import { elements } from './elements';
 import { saveTasks, renderTasks, renderArchiveModal } from './tasks';
 import { applySettingsToUI, applyTheme } from './settings';
 import { updateVolume } from './audio';
-import { setMode } from './timer';
+import { applyDurationChange } from './timer';
 import { updateStatsUI } from './stats';
 import { saveCategories, renderCategoryFilters, renderCategoryOptions } from './categories';
 
@@ -75,6 +76,8 @@ export async function syncDataToCloud(user: User): Promise<void> {
     }
 }
 
+export const mergeRemoteSettings: (current: Settings, incoming: Record<string, unknown>) => Settings = sanitizeSettings;
+
 export async function setupRealtimeSync(user: User): Promise<void> {
     if (!user) return;
     const db = getDbRef() || await initFirestore();
@@ -97,13 +100,12 @@ export async function setupRealtimeSync(user: User): Promise<void> {
                 try {
                     // Merge Settings (skip overwrite while local changes are pending)
                     if (!hasPendingLocalChanges && data.settings && typeof data.settings === 'object') {
-                        state.settings = { ...state.settings, ...data.settings };
+                        const previousMinutes = state.settings[state.mode];
+                        state.settings = mergeRemoteSettings(state.settings, data.settings as Record<string, unknown>);
                         applySettingsToUI();
                         applyTheme();
                         updateVolume();
-                        if (!state.isRunning) {
-                            setMode(state.mode);
-                        }
+                        applyDurationChange(previousMinutes);
                     }
 
                     // Merge Tasks (LWW by updatedAt)

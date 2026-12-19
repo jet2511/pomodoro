@@ -39,17 +39,44 @@ export function notifyStateChange() {
     stateEvents.onStateChange(state);
 }
 
+const VALID_ALARM_SOUNDS = new Set<Settings['alarmSound']>(['bell', 'bird', 'digital']);
+const VALID_TICKING_SOUNDS = new Set<Settings['tickingSound']>(['none', 'tick', 'rain']);
+
+function clampFiniteInt(value: unknown, min: number, max: number, fallback: number): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+export function sanitizeSettings(current: Settings, incoming: Record<string, unknown>): Settings {
+    return {
+        pomodoro: clampFiniteInt(incoming.pomodoro, 1, 90, current.pomodoro),
+        shortBreak: clampFiniteInt(incoming.shortBreak, 1, 30, current.shortBreak),
+        longBreak: clampFiniteInt(incoming.longBreak, 1, 60, current.longBreak),
+        longBreakInterval: clampFiniteInt(incoming.longBreakInterval, 1, 10, current.longBreakInterval),
+        autoStartBreaks: typeof incoming.autoStartBreaks === 'boolean' ? incoming.autoStartBreaks : current.autoStartBreaks,
+        autoStartPomodoros: typeof incoming.autoStartPomodoros === 'boolean' ? incoming.autoStartPomodoros : current.autoStartPomodoros,
+        alarmSound: VALID_ALARM_SOUNDS.has(incoming.alarmSound as Settings['alarmSound'])
+            ? (incoming.alarmSound as Settings['alarmSound'])
+            : current.alarmSound,
+        tickingSound: VALID_TICKING_SOUNDS.has(incoming.tickingSound as Settings['tickingSound'])
+            ? (incoming.tickingSound as Settings['tickingSound'])
+            : current.tickingSound,
+        volume: clampFiniteInt(incoming.volume, 0, 100, current.volume),
+        darkMode: typeof incoming.darkMode === 'boolean' ? incoming.darkMode : current.darkMode,
+    };
+}
+
 export function loadSettings() {
     const saved = localStorage.getItem('pomodoro_settings');
     if (saved) {
         try {
             const data = JSON.parse(saved);
-            if (data.settings) {
-                state.settings = { ...state.settings, ...data.settings };
-            } else if (data.pomodoro) { // legacy format check
-                state.settings = { ...state.settings, ...data };
+            if (data.settings && typeof data.settings === 'object') {
+                state.settings = sanitizeSettings(state.settings, data.settings as Record<string, unknown>);
+            } else if (data.pomodoro !== undefined) { // legacy format check
+                state.settings = sanitizeSettings(state.settings, data as Record<string, unknown>);
             }
-            state.focusHistory = data.focusHistory || {};
+            state.focusHistory = (data.focusHistory && typeof data.focusHistory === 'object') ? data.focusHistory : {};
         } catch (e) {
             console.error("Failed to parse pomodoro_settings from localStorage", e);
         }
@@ -67,10 +94,14 @@ export function saveSettings() {
         state.focusHistory = newHistory;
     }
 
-    localStorage.setItem('pomodoro_settings', JSON.stringify({
-        settings: state.settings,
-        focusHistory: state.focusHistory
-    }));
+    try {
+        localStorage.setItem('pomodoro_settings', JSON.stringify({
+            settings: state.settings,
+            focusHistory: state.focusHistory
+        }));
+    } catch (e) {
+        console.error("Failed to save pomodoro_settings to localStorage", e);
+    }
 }
 
 export function resetLocalState() {
