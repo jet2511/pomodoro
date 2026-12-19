@@ -6,6 +6,31 @@ import { escapeHtml, sanitizeHexColor } from './utils';
 
 const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+let editingTaskId: string | null = null;
+
+export function getEditingTaskId(): string | null {
+    return editingTaskId;
+}
+
+export function startEditingTask(id: string): void {
+    const task = state.tasks.find(t => t.id === id && !t.isArchived && !t.deletedAt);
+    if (!task) return;
+    editingTaskId = id;
+    renderTasks();
+
+    const titleInput = elements.taskList.querySelector('.task-edit-title-input') as HTMLInputElement | null;
+    if (titleInput) {
+        titleInput.focus();
+        titleInput.select();
+    }
+}
+
+export function cancelEditingTask(): void {
+    if (!editingTaskId) return;
+    editingTaskId = null;
+    renderTasks();
+}
+
 export const taskEvents = {
     onTaskActivated: () => { }
 };
@@ -123,6 +148,9 @@ export function archiveTask(id: string): void {
         if (state.activeTaskId === id) {
             state.activeTaskId = null;
         }
+        if (editingTaskId === id) {
+            editingTaskId = null;
+        }
         saveTasks();
         renderTasks();
         renderArchiveModal(elements.archiveSearchInput ? elements.archiveSearchInput.value : '');
@@ -153,6 +181,9 @@ export function deletePermanently(id: string): void {
     }
     if (state.activeTaskId === id) {
         state.activeTaskId = null;
+    }
+    if (editingTaskId === id) {
+        editingTaskId = null;
     }
     saveTasks();
     renderTasks();
@@ -266,6 +297,37 @@ export function updateTaskCategory(taskId: string, categoryId: string): void {
     }
 }
 
+export function updateTask(taskId: string, title: string, estPomodoros: string | number): boolean {
+    const task = state.tasks.find(t => t.id === taskId && !t.deletedAt);
+    if (!task) return false;
+
+    const trimmedTitle = title.trim().substring(0, 200);
+    if (!trimmedTitle) return false;
+
+    const parsedEst = typeof estPomodoros === 'string' ? parseInt(estPomodoros, 10) : Math.trunc(estPomodoros);
+    const clampedEst = Math.min(100, Math.max(1, Number.isFinite(parsedEst) ? parsedEst : task.estPomodoros));
+
+    const hasChanged = task.title !== trimmedTitle || task.estPomodoros !== clampedEst;
+    if (!hasChanged) {
+        if (editingTaskId === taskId) {
+            editingTaskId = null;
+            renderTasks();
+        }
+        return true;
+    }
+
+    task.title = trimmedTitle;
+    task.estPomodoros = clampedEst;
+    task.updatedAt = Date.now();
+    if (editingTaskId === taskId) {
+        editingTaskId = null;
+    }
+    saveTasks();
+    renderTasks();
+    notifyStateChange();
+    return true;
+}
+
 export function updateTaskPomodoros(): void {
     if (!state.activeTaskId) return;
 
@@ -288,6 +350,9 @@ export function renderTasks(): void {
     const filteredTasks = state.selectedCategoryFilter === 'all'
         ? activeTasks
         : activeTasks.filter(t => (t.categoryId || 'cat_general') === state.selectedCategoryFilter);
+    if (editingTaskId && !filteredTasks.some(t => t.id === editingTaskId)) {
+        editingTaskId = null;
+    }
 
     updateArchiveBadgeCount();
 
@@ -303,9 +368,9 @@ export function renderTasks(): void {
     const existingElements = Array.from(elements.taskList.children);
     const existingMap = new Map<string, Element>();
     existingElements.forEach(el => {
-        const checkBtn = el.querySelector('[data-action="toggle"]') as HTMLElement | null;
-        if (checkBtn && checkBtn.dataset.id) {
-            existingMap.set(checkBtn.dataset.id, el);
+        const taskId = el.getAttribute('data-task-id');
+        if (taskId) {
+            existingMap.set(taskId, el);
         } else {
             el.remove();
         }
@@ -324,73 +389,128 @@ export function renderTasks(): void {
         const statsText = `${task.actualPomodoros} / ${task.estPomodoros} ${task.actualPomodoros === 1 && task.estPomodoros === 1 ? 'pomodoro' : 'pomodoros'}`;
 
         const actionsHtml = `
-            <button class="action-btn archive-btn" data-action="archive" data-id="${task.id}" title="Archive task" aria-label="Archive Task">
+            <button type="button" class="action-btn edit-btn" data-action="edit" data-id="${task.id}" title="Edit task" aria-label="Edit Task">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+            <button type="button" class="action-btn archive-btn" data-action="archive" data-id="${task.id}" title="Archive task" aria-label="Archive Task">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
             </button>
         `;
 
-        if (!item) {
-            item = document.createElement('div');
-            item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
-            item.innerHTML = `
-                <div class="task-check" data-action="toggle" data-id="${task.id}" title="Toggle completion">
-                    <svg viewBox="0 0 448 512" width="14" height="14" fill="currentColor"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"/></svg>
-                </div>
-                <div class="task-content" data-action="activate" data-id="${task.id}" draggable="true">
-                    <div class="task-text">${titleWithBadge}</div>
-                    <div class="task-stats">${statsText}</div>
-                </div>
-                <div class="task-actions">
-                    ${actionsHtml}
-                </div>
-            `;
-            item.setAttribute('data-task-id', task.id);
-            item.addEventListener('dragstart', (e: DragEvent) => {
-                if (item) item.classList.add('dragging');
-                if (e && e.dataTransfer) {
-                    try { e.dataTransfer.setData('text/plain', task.id); } catch (_) {}
-                    e.dataTransfer.effectAllowed = 'move';
-                }
-            });
-            item.addEventListener('dragend', () => {
-                if (item) {
-                    item.classList.remove('dragging');
-                    document.querySelectorAll('.task-item').forEach(el => el.classList.remove('drag-over'));
-                }
-            });
-            item.addEventListener('dragover', (e: DragEvent) => {
-                e.preventDefault();
-                if (item) {
+        const isEditing = editingTaskId === task.id;
+        if (isEditing) {
+            if (!item) {
+                item = document.createElement('div');
+                item.setAttribute('data-task-id', task.id);
+            } else {
+                existingMap.delete(task.id);
+            }
+            if (!item.classList.contains('editing')) {
+                item.className = `task-item editing ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
+                item.setAttribute('draggable', 'false');
+                item.innerHTML = `
+                    <div class="task-edit-form" data-edit-id="${task.id}">
+                        <input
+                            type="text"
+                            class="task-edit-title-input"
+                            value="${sanitizedTitle}"
+                            maxlength="200"
+                            aria-label="Edit task title"
+                            placeholder="Task title..."
+                        />
+                        <label class="task-edit-est-label" title="Estimated pomodoros">
+                            <span>Est</span>
+                            <input
+                                type="number"
+                                class="task-edit-est-input"
+                                value="${task.estPomodoros}"
+                                min="1"
+                                max="100"
+                                aria-label="Edit estimated pomodoros"
+                            />
+                        </label>
+                        <div class="task-edit-actions">
+                            <button type="button" class="task-edit-btn cancel" data-action="cancel-edit" data-id="${task.id}" title="Cancel (Esc)" aria-label="Cancel edit">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                            <button type="button" class="task-edit-btn save" data-action="save-edit" data-id="${task.id}">Save</button>
+                        </div>
+                    </div>
+                `;
+            }
+        } else {
+            if (item && item.classList.contains('editing')) {
+                item.remove();
+                existingMap.delete(task.id);
+                item = undefined;
+            }
+            if (!item) {
+                item = document.createElement('div');
+                item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
+                item.innerHTML = `
+                    <div class="task-check" data-action="toggle" data-id="${task.id}" title="Toggle completion">
+                        <svg viewBox="0 0 448 512" width="14" height="14" fill="currentColor"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"/></svg>
+                    </div>
+                    <div class="task-content" data-action="activate" data-id="${task.id}" draggable="true">
+                        <div class="task-text">${titleWithBadge}</div>
+                        <div class="task-stats">${statsText}</div>
+                    </div>
+                    <div class="task-actions">
+                        ${actionsHtml}
+                    </div>
+                `;
+                item.setAttribute('data-task-id', task.id);
+                item.addEventListener('dragstart', (e: DragEvent) => {
+                    if (!item || item.classList.contains('editing')) {
+                        e.preventDefault();
+                        return;
+                    }
+                    item.classList.add('dragging');
+                    if (e && e.dataTransfer) {
+                        try { e.dataTransfer.setData('text/plain', task.id); } catch (_) {}
+                        e.dataTransfer.effectAllowed = 'move';
+                    }
+                });
+                item.addEventListener('dragend', () => {
+                    if (item) {
+                        item.classList.remove('dragging');
+                        document.querySelectorAll('.task-item').forEach(el => el.classList.remove('drag-over'));
+                    }
+                });
+                item.addEventListener('dragover', (e: DragEvent) => {
+                    if (!item || item.classList.contains('editing')) return;
+                    e.preventDefault();
                     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
                     item.classList.add('drag-over');
+                });
+                item.addEventListener('dragleave', () => {
+                    if (item) item.classList.remove('drag-over');
+                });
+                item.addEventListener('drop', (e: DragEvent) => {
+                    if (!item || item.classList.contains('editing')) return;
+                    e.preventDefault();
+                    let draggedId = '';
+                    if (e.dataTransfer) {
+                        try { draggedId = e.dataTransfer.getData('text/plain'); } catch (_) {}
+                    }
+                    if (!draggedId) {
+                        const draggingEl = document.querySelector('.task-item.dragging') as HTMLElement;
+                        if (draggingEl) draggedId = draggingEl.getAttribute('data-task-id') || '';
+                    }
+                    if (draggedId && draggedId !== task.id) reorderTasks(draggedId, task.id);
+                });
+            } else {
+                item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
+                const textEl = item.querySelector('.task-text') as HTMLElement;
+                if (textEl && textEl.innerHTML !== titleWithBadge) textEl.innerHTML = titleWithBadge;
+                const statsEl = item.querySelector('.task-stats') as HTMLElement;
+                if (statsEl && statsEl.textContent !== statsText) statsEl.textContent = statsText;
+                const actionsEl = item.querySelector('.task-actions') as HTMLElement;
+                if (actionsEl && actionsEl.innerHTML.trim() !== actionsHtml.trim()) {
+                    actionsEl.innerHTML = actionsHtml;
                 }
-            });
-            item.addEventListener('dragleave', () => {
-                if (item) item.classList.remove('drag-over');
-            });
-            item.addEventListener('drop', (e: DragEvent) => {
-                e.preventDefault();
-                let draggedId = '';
-                if (e.dataTransfer) {
-                    try { draggedId = e.dataTransfer.getData('text/plain'); } catch (_) {}
-                }
-                if (!draggedId) {
-                    const draggingEl = document.querySelector('.task-item.dragging') as HTMLElement;
-                    if (draggingEl) draggedId = draggingEl.getAttribute('data-task-id') || '';
-                }
-                if (draggedId && draggedId !== task.id) reorderTasks(draggedId, task.id);
-            });
-        } else {
-            item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
-            const textEl = item.querySelector('.task-text') as HTMLElement;
-            if (textEl && textEl.innerHTML !== titleWithBadge) textEl.innerHTML = titleWithBadge;
-            const statsEl = item.querySelector('.task-stats') as HTMLElement;
-            if (statsEl && statsEl.textContent !== statsText) statsEl.textContent = statsText;
-            const actionsEl = item.querySelector('.task-actions') as HTMLElement;
-            if (actionsEl && actionsEl.innerHTML.trim() !== actionsHtml.trim()) {
-                actionsEl.innerHTML = actionsHtml;
+                existingMap.delete(task.id);
             }
-            existingMap.delete(task.id);
         }
 
         if (!currentSibling) {

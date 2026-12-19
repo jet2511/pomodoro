@@ -134,7 +134,7 @@ export async function togglePiP(): Promise<void> {
                 const taskObserver = new MutationObserver(updateActiveTaskDisplay);
                 const taskList = document.getElementById('task-list');
                 if (taskList) {
-                    taskObserver.observe(taskList, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+                    taskObserver.observe(taskList, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
                     pipCleanups.push(() => taskObserver.disconnect());
                 }
 
@@ -307,6 +307,7 @@ function copyStyles(targetWindow: Window): void {
         body.pip-body.mode-longBreak { background-color: var(--clr-bg-long) !important; }
         :root[data-theme="light"] .progress-ring__circle { stroke: #333 !important; }
         :root[data-theme="light"] #current-task-display { color: #333 !important; background: rgba(0, 0, 0, 0.08) !important; }
+        :root[data-theme="light"] .task-display-pomo { border-left-color: rgba(0, 0, 0, 0.25) !important; }
         
         .timer-section {
             width: 100% !important; 
@@ -376,7 +377,25 @@ function copyStyles(targetWindow: Window): void {
             display: none !important;
         }
         #current-task-display.has-task {
-            display: block !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 0.45em !important;
+        }
+        .task-display-title {
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+            min-width: 0 !important;
+        }
+        .task-display-pomo {
+            flex-shrink: 0 !important;
+            font-size: 0.85em !important;
+            font-weight: 700 !important;
+            opacity: 0.9 !important;
+            padding-left: 0.45em !important;
+            border-left: 1px solid rgba(255, 255, 255, 0.35) !important;
+            font-variant-numeric: tabular-nums !important;
         }
 
         .pip-overlay {
@@ -472,6 +491,7 @@ function copyStyles(targetWindow: Window): void {
             }
             #current-task-display {
                 font-size: min(15vh, 8vw, 1.2rem) !important;
+                max-width: 92vw !important;
                 margin: 0 !important;
             }
         }
@@ -487,21 +507,48 @@ export function updateActiveTaskDisplay(): void {
     if (!taskEl) {
         taskEl = document.getElementById('current-task-display');
     }
-    
-    if (taskEl) {
-        const titleEl = document.querySelector('.task-item.active .task-title-text');
-        if (titleEl && titleEl.textContent) {
-            taskEl.textContent = titleEl.textContent;
+
+    if (!taskEl) return;
+
+    const ownerDoc = taskEl.ownerDocument || document;
+    const isVisibleTask = (t: typeof state.tasks[number]) => !t.deletedAt && !t.isArchived;
+    const activeTask =
+        (state.activeTaskId ? state.tasks.find(t => t.id === state.activeTaskId && isVisibleTask(t)) : undefined)
+        ?? state.tasks.find(t => t.isActive && isVisibleTask(t));
+
+    if (activeTask) {
+        const titleText = activeTask.title;
+        const pomoText = activeTask.estPomodoros > 0
+            ? `${activeTask.actualPomodoros}/${activeTask.estPomodoros}`
+            : `${activeTask.actualPomodoros}`;
+
+        const existingTitle = taskEl.querySelector('.task-display-title');
+        const existingPomo = taskEl.querySelector('.task-display-pomo');
+        if (
+            existingTitle &&
+            existingPomo &&
+            existingTitle.textContent === titleText &&
+            existingPomo.textContent === pomoText
+        ) {
             taskEl.classList.add('has-task');
-        } else {
-            const activeTask = document.querySelector('.task-item.active .task-text');
-            if (activeTask && activeTask.firstChild) {
-                taskEl.textContent = activeTask.firstChild.textContent || '';
-                taskEl.classList.add('has-task');
-            } else {
-                taskEl.textContent = '';
-                taskEl.classList.remove('has-task');
-            }
+            return;
         }
+
+        const titleSpan = ownerDoc.createElement('span');
+        titleSpan.className = 'task-display-title';
+        titleSpan.textContent = titleText;
+
+        const pomoSpan = ownerDoc.createElement('span');
+        pomoSpan.className = 'task-display-pomo';
+        pomoSpan.textContent = pomoText;
+
+        taskEl.replaceChildren(titleSpan, pomoSpan);
+        taskEl.classList.add('has-task');
+        return;
     }
+
+    if (taskEl.childNodes.length > 0) {
+        taskEl.replaceChildren();
+    }
+    taskEl.classList.remove('has-task');
 }

@@ -390,6 +390,62 @@ test.describe('FocusTimer Advanced Features', () => {
         await page.locator('#task-input').press('Enter');
         await expect(page.locator('.task-item').first()).toHaveClass(/active/);
     });
+
+    test('supports inline editing, validation, cancel/escape, focus restore, and persistence', async ({ page }) => {
+        await page.locator('#task-input').fill('Write docs');
+        await page.locator('#est-pomodoros-input').fill('2');
+        await page.locator('#task-input').press('Enter');
+
+        const firstTask = page.locator('.task-item').first();
+        await expect(firstTask).toContainText('Write docs');
+        await expect(firstTask).toContainText('0 / 2 pomodoros');
+
+        // Enter edit mode and verify focus + initial values
+        await firstTask.locator('[data-action="edit"]').click();
+        const titleInput = firstTask.locator('.task-edit-title-input');
+        const estInput = firstTask.locator('.task-edit-est-input');
+        await expect(titleInput).toBeFocused();
+        await expect(titleInput).toHaveValue('Write docs');
+        await expect(estInput).toHaveValue('2');
+
+        // Validation: empty title sets invalid class and aria-invalid
+        await titleInput.fill('   ');
+        await firstTask.locator('[data-action="save-edit"]').click();
+        await expect(titleInput).toHaveClass(/invalid/);
+        await expect(titleInput).toHaveAttribute('aria-invalid', 'true');
+
+        // Typing clears invalid state
+        await titleInput.fill('Write full docs');
+        await expect(titleInput).not.toHaveClass(/invalid/);
+        await expect(titleInput).not.toHaveAttribute('aria-invalid', 'true');
+
+        // IME composing Enter does not submit early
+        await estInput.fill('4');
+        await titleInput.evaluate(el => {
+            el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+        });
+        await expect(firstTask.locator('.task-edit-form')).toBeVisible();
+
+        // Normal Enter saves and restores focus to edit button
+        await titleInput.press('Enter');
+        await expect(firstTask).toContainText('Write full docs');
+        await expect(firstTask).toContainText('0 / 4 pomodoros');
+        await expect(firstTask.locator('[data-action="edit"]')).toBeFocused();
+
+        // Escape cancels edit without mutating task and restores focus
+        await firstTask.locator('[data-action="edit"]').click();
+        await firstTask.locator('.task-edit-title-input').fill('Should cancel');
+        await firstTask.locator('.task-edit-title-input').press('Escape');
+        await expect(firstTask).toContainText('Write full docs');
+        await expect(firstTask.locator('[data-action="edit"]')).toBeFocused();
+
+        // Persistence in localStorage (beforeEach clears storage on reload in this suite)
+        const storedTasks = await page.evaluate(() => JSON.parse(localStorage.getItem('pomodoro_tasks') || '[]'));
+        expect(storedTasks).toHaveLength(1);
+        expect(storedTasks[0].title).toBe('Write full docs');
+        expect(storedTasks[0].estPomodoros).toBe(4);
+        expect(storedTasks[0].actualPomodoros).toBe(0);
+    });
 });
 
 

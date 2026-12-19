@@ -3,6 +3,9 @@
     --clr-bg-pomodoro: #ba4949;
     --clr-bg-short: #38858a;
     --clr-bg-long: #397097;
+    --clr-accent: #ba4949;
+    --clr-danger: #dc2626;
+    --clr-danger-hover: #b91c1c;
     
     --clr-text: #ffffff;
     --clr-text-muted: rgba(255, 255, 255, 0.7);
@@ -36,7 +39,7 @@ body {
     font-family: 'Inter', sans-serif;
     color: var(--clr-text);
     background-color: var(--clr-bg-pomodoro);
-    transition: background-color 0.5s ease;
+    transition: background-color 0.35s ease, color 0.35s ease;
     min-height: 100vh;
     display: flex;
     justify-content: center;
@@ -45,9 +48,9 @@ body {
 }
 
 /* Dynamic Body Classes */
-body.mode-pomodoro { background-color: var(--clr-bg-pomodoro); }
-body.mode-shortBreak { background-color: var(--clr-bg-short); }
-body.mode-longBreak { background-color: var(--clr-bg-long); }
+body.mode-pomodoro { background-color: var(--clr-bg-pomodoro); --clr-accent: #ba4949; }
+body.mode-shortBreak { background-color: var(--clr-bg-short); --clr-accent: #38858a; }
+body.mode-longBreak { background-color: var(--clr-bg-long); --clr-accent: #397097; }
 
 .app-container {
     width: 100%;
@@ -128,6 +131,7 @@ h1 {
 .action-btn, .icon-btn {
     background: transparent;
     border: none;
+    color: var(--clr-text);
     cursor: pointer;
     transition: var(--transition-smooth);
 }
