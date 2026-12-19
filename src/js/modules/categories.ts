@@ -1,7 +1,7 @@
-import { state, notifyStateChange } from './state';
+import { state, notifyStateChange, TOMBSTONE_TTL_MS } from './state';
 import { elements } from './elements';
 import { Category } from '../types/index';
-import { escapeHtml, sanitizeHexColor } from './utils';
+import { sanitizeHexColor, renderCategoryLabelHtml } from './utils';
 
 export const DEFAULT_CATEGORIES: Category[] = [
     { id: 'cat_work', name: 'Work', color: '#4F46E5', isDefault: true },
@@ -25,6 +25,12 @@ export const categoryEvents = {
     onCategoryChanged: () => { }
 };
 
+function ensureCategories(): void {
+    if (!state.categories || state.categories.length === 0) {
+        state.categories = [...DEFAULT_CATEGORIES];
+    }
+}
+
 export function loadCategories(): void {
     const saved = localStorage.getItem('pomodoro_categories');
     if (saved) {
@@ -36,14 +42,10 @@ export function loadCategories(): void {
     } else {
         state.categories = [...DEFAULT_CATEGORIES];
     }
-    if (!state.categories || state.categories.length === 0) {
-        state.categories = [...DEFAULT_CATEGORIES];
-    }
+    ensureCategories();
     renderCategoryFilters();
     renderCategoryOptions();
 }
-
-const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function saveCategories(): void {
     const cutoff = Date.now() - TOMBSTONE_TTL_MS;
@@ -80,33 +82,6 @@ export function addCategory(name: string, color: string): Category | null {
     return newCategory;
 }
 
-export function deleteCategory(id: string): boolean {
-    const cat = state.categories.find(c => c.id === id && !c.deletedAt);
-    if (!cat || cat.isDefault) return false;
-
-    const now = Date.now();
-    // Reassign tasks to general
-    state.tasks.forEach(task => {
-        if (task.categoryId === id) {
-            task.categoryId = 'cat_general';
-            task.updatedAt = now;
-        }
-    });
-
-    cat.deletedAt = now;
-    cat.updatedAt = now;
-    if (state.selectedCategoryFilter === id) {
-        state.selectedCategoryFilter = 'all';
-    }
-
-    saveCategories();
-    renderCategoryFilters();
-    renderCategoryOptions();
-    notifyStateChange();
-    categoryEvents.onCategoryChanged();
-    return true;
-}
-
 export function setCategoryFilter(id: string): void {
     state.selectedCategoryFilter = id;
     renderCategoryFilters();
@@ -115,9 +90,7 @@ export function setCategoryFilter(id: string): void {
 
 export function renderCategoryFilters(): void {
     if (!elements.categoryFiltersContainer) return;
-    if (!state.categories || state.categories.length === 0) {
-        state.categories = [...DEFAULT_CATEGORIES];
-    }
+    ensureCategories();
     elements.categoryFiltersContainer.innerHTML = '';
 
     // 'All' button
@@ -134,9 +107,7 @@ export function renderCategoryFilters(): void {
         btn.type = 'button';
         btn.className = `category-filter-btn ${state.selectedCategoryFilter === cat.id ? 'active' : ''}`;
         btn.setAttribute('data-category-id', cat.id);
-        const safeName = escapeHtml(cat.name);
-        const safeColor = sanitizeHexColor(cat.color);
-        btn.innerHTML = `<span class="category-dot" style="background-color: ${safeColor}"></span><span>${safeName}</span>`;
+        btn.innerHTML = renderCategoryLabelHtml(cat.name, cat.color);
         btn.onclick = () => setCategoryFilter(cat.id);
         elements.categoryFiltersContainer.appendChild(btn);
     });
@@ -162,9 +133,7 @@ export function renderCategoryFilters(): void {
 
 export function renderCategoryOptions(): void {
     if (!elements.taskCategorySelect) return;
-    if (!state.categories || state.categories.length === 0) {
-        state.categories = [...DEFAULT_CATEGORIES];
-    }
+    ensureCategories();
     elements.taskCategorySelect.innerHTML = '';
 
     state.categories.filter(c => !c.deletedAt).forEach(cat => {

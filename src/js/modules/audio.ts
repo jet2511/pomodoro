@@ -114,43 +114,35 @@ function startFallbackAmbient(type: 'tick' | 'rain'): void {
     }
 }
 
-export function previewAlarm(alarmSound: 'bell' | 'bird' | 'digital', volume: number): void {
-    const sound = elements.sounds[alarmSound] as HTMLAudioElement;
-    const clampedVol = Math.min(1, Math.max(0, volume / 100));
-    if (sound) {
-        sound.volume = clampedVol;
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            playFallbackAlarm(alarmSound, volume);
-            return;
-        }
-        if (!sound.src && sound.dataset.src) {
-            sound.src = sound.dataset.src;
-            sound.load();
-        }
-        sound.currentTime = 0;
-        sound.play().catch(() => playFallbackAlarm(alarmSound, volume));
-    } else {
-        playFallbackAlarm(alarmSound, volume);
+function ensureAudioLoaded(sound: HTMLAudioElement): void {
+    if (!sound.src && sound.dataset.src) {
+        sound.src = sound.dataset.src;
+        sound.load();
     }
 }
 
-export function playAlarm(): void {
-    const alarmSound = state.settings.alarmSound;
-    const sound = elements.sounds[alarmSound] as HTMLAudioElement;
-    if (sound) {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            playFallbackAlarm(alarmSound);
-            return;
-        }
-        if (!sound.src && sound.dataset.src) {
-            sound.src = sound.dataset.src;
-            sound.load();
-        }
-        sound.currentTime = 0;
-        sound.play().catch(() => playFallbackAlarm(alarmSound));
-    } else {
-        playFallbackAlarm(alarmSound);
+function playAlarmSound(alarmSound: 'bell' | 'bird' | 'digital', volumeOverride?: number): void {
+    const sound = elements.sounds[alarmSound] as HTMLAudioElement | null;
+    if (!sound || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        playFallbackAlarm(alarmSound, volumeOverride);
+        return;
     }
+
+    if (volumeOverride !== undefined) {
+        sound.volume = Math.min(1, Math.max(0, volumeOverride / 100));
+    }
+
+    ensureAudioLoaded(sound);
+    sound.currentTime = 0;
+    sound.play().catch(() => playFallbackAlarm(alarmSound, volumeOverride));
+}
+
+export function previewAlarm(alarmSound: 'bell' | 'bird' | 'digital', volume: number): void {
+    playAlarmSound(alarmSound, volume);
+}
+
+export function playAlarm(): void {
+    playAlarmSound(state.settings.alarmSound);
 }
 
 export function toggleBackgroundSound(play: boolean): void {
@@ -161,21 +153,14 @@ export function toggleBackgroundSound(play: boolean): void {
     if (play && state.settings.tickingSound !== 'none') {
         const tickingSound = state.settings.tickingSound;
         if (tickingSound === 'tick' || tickingSound === 'rain') {
-            if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            const sound = elements.sounds[tickingSound] as HTMLAudioElement | null;
+            if (!sound || (typeof navigator !== 'undefined' && !navigator.onLine)) {
                 startFallbackAmbient(tickingSound);
                 return;
             }
-            const sound = elements.sounds[tickingSound] as HTMLAudioElement;
-            if (sound) {
-                if (!sound.src && sound.dataset.src) {
-                    sound.src = sound.dataset.src;
-                    sound.load();
-                }
-                sound.loop = true;
-                sound.play().catch(() => startFallbackAmbient(tickingSound));
-            } else {
-                startFallbackAmbient(tickingSound);
-            }
+            ensureAudioLoaded(sound);
+            sound.loop = true;
+            sound.play().catch(() => startFallbackAmbient(tickingSound));
         }
     }
 }

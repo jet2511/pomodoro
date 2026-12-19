@@ -1,7 +1,7 @@
 import { state, notifyStateChange, saveSettings as persistSettings } from './state';
 import { elements } from './elements';
 import { toggleBackgroundSound, playAlarm } from './audio';
-import { customConfirm } from './utils';
+import { customConfirm, getTodayKey } from './utils';
 
 let sessionStartTime: number | null = null;
 let sessionAccumulatedMs: number = 0;
@@ -261,7 +261,7 @@ function handleTimerComplete(isSkipped: boolean = false): void {
             state.pomodorosCompleted++;
 
             // Record Analytics
-            const today = new Date().toLocaleDateString('en-CA');
+            const today = getTodayKey();
             if (!state.focusHistory[today]) {
                 state.focusHistory[today] = { seconds: 0, pomodoros: 0 };
             }

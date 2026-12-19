@@ -15,7 +15,6 @@ dist/
 *.local
 
 # Tools
-.gitnexus
 test-results/
 playwright-report/
 .screenshot_check/

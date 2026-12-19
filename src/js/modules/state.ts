@@ -39,10 +39,12 @@ export function notifyStateChange() {
     stateEvents.onStateChange(state);
 }
 
+export const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
 const VALID_ALARM_SOUNDS = new Set<Settings['alarmSound']>(['bell', 'bird', 'digital']);
 const VALID_TICKING_SOUNDS = new Set<Settings['tickingSound']>(['none', 'tick', 'rain']);
 
-function clampFiniteInt(value: unknown, min: number, max: number, fallback: number): number {
+export function clampFiniteInt(value: unknown, min: number, max: number, fallback: number): number {
     if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
     return Math.min(max, Math.max(min, Math.round(value)));
 }

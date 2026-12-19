@@ -27,6 +27,30 @@ export function sanitizeHexColor(color: string | undefined, fallback: string = '
 }
 
 /**
+ * Returns a YYYY-MM-DD date key in the user's local timezone
+ */
+export function getTodayKey(date: Date = new Date()): string {
+    return date.toLocaleDateString('en-CA');
+}
+
+/**
+ * Formats actual/estimated pomodoro counts with singular/plural label
+ */
+export function formatPomodoroStats(actual: number, estimated: number): string {
+    const unit = actual === 1 && estimated === 1 ? 'pomodoro' : 'pomodoros';
+    return `${actual} / ${estimated} ${unit}`;
+}
+
+/**
+ * Renders safe HTML for a category color dot and escaped label
+ */
+export function renderCategoryLabelHtml(name: string, color: string | undefined): string {
+    const safeName = escapeHtml(name);
+    const safeColor = sanitizeHexColor(color);
+    return `<span class="category-dot" style="background-color: ${safeColor}"></span><span>${safeName}</span>`;
+}
+
+/**
  * Checks if the user is currently typing in an input, textarea or contenteditable element
  * @param {KeyboardEvent} e - Keyboard event
  * @returns {boolean}

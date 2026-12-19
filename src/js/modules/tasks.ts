@@ -1,10 +1,8 @@
-import { state, notifyStateChange } from './state';
+import { state, notifyStateChange, TOMBSTONE_TTL_MS } from './state';
 import { elements } from './elements';
 import { Task } from '../types/index';
 import { getCategoryById, categoryEvents } from './categories';
-import { escapeHtml, sanitizeHexColor } from './utils';
-
-const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+import { escapeHtml, formatPomodoroStats, renderCategoryLabelHtml } from './utils';
 
 let editingTaskId: string | null = null;
 
@@ -256,8 +254,6 @@ export function renderArchiveModal(searchQuery: string = ''): void {
 
         const sanitizedTitle = escapeHtml(task.title);
         const cat = getCategoryById(task.categoryId);
-        const safeCatName = escapeHtml(cat.name);
-        const safeColor = sanitizeHexColor(cat.color);
 
         item.innerHTML = `
             <div class="archive-task-check">
@@ -267,11 +263,10 @@ export function renderArchiveModal(searchQuery: string = ''): void {
                 <div class="archive-task-title">
                     <span class="task-title-text">${sanitizedTitle}</span>
                     <span class="task-category-badge-static">
-                        <span class="category-dot" style="background-color: ${safeColor}"></span>
-                        <span>${safeCatName}</span>
+                        ${renderCategoryLabelHtml(cat.name, cat.color)}
                     </span>
                 </div>
-                <div class="archive-task-stats">${task.actualPomodoros} / ${task.estPomodoros} ${task.actualPomodoros === 1 && task.estPomodoros === 1 ? 'pomodoro' : 'pomodoros'}</div>
+                <div class="archive-task-stats">${formatPomodoroStats(task.actualPomodoros, task.estPomodoros)}</div>
             </div>
             <div class="archive-task-actions">
                 <button class="action-btn restore-btn" data-action="restore" data-id="${task.id}" title="Restore to task list" aria-label="Restore task">
@@ -383,10 +378,9 @@ export function renderTasks(): void {
         const sanitizedTitle = escapeHtml(task.title);
         const cat = getCategoryById(task.categoryId);
         const safeCatName = escapeHtml(cat.name);
-        const safeColor = sanitizeHexColor(cat.color);
-        const categoryBadgeHtml = `<button type="button" class="task-category-badge" data-action="change-category" data-id="${task.id}" title="Click to change category" aria-label="Category: ${safeCatName}"><span class="category-dot" style="background-color: ${safeColor}"></span><span>${safeCatName}</span><svg class="category-chevron" viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none"><path d="M6 9l6 6 6-6"/></svg></button>`;
+        const categoryBadgeHtml = `<button type="button" class="task-category-badge" data-action="change-category" data-id="${task.id}" title="Click to change category" aria-label="Category: ${safeCatName}">${renderCategoryLabelHtml(cat.name, cat.color)}<svg class="category-chevron" viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none"><path d="M6 9l6 6 6-6"/></svg></button>`;
         const titleWithBadge = `<span class="task-title-text">${sanitizedTitle}</span> ${categoryBadgeHtml}`;
-        const statsText = `${task.actualPomodoros} / ${task.estPomodoros} ${task.actualPomodoros === 1 && task.estPomodoros === 1 ? 'pomodoro' : 'pomodoros'}`;
+        const statsText = formatPomodoroStats(task.actualPomodoros, task.estPomodoros);
 
         const actionsHtml = `
             <button type="button" class="action-btn edit-btn" data-action="edit" data-id="${task.id}" title="Edit task" aria-label="Edit Task">

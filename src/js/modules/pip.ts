@@ -37,20 +37,17 @@ export async function togglePiP(): Promise<void> {
         const timerSection = document.querySelector('.timer-section');
         if (!timerSection) return console.error('Timer section not found');
 
-        console.log('PiP: Requesting window...');
         // Request a 20% smaller 1:1 square window (240x240)
         pipWindow = await (window as any).documentPictureInPicture.requestWindow({
             width: 240,
             height: 240,
         });
 
-        console.log('PiP: Copying styles...');
         copyStyles(pipWindow);
 
         // Defer injection to ensure PiP window document is fully ready
         requestAnimationFrame(() => {
             try {
-                console.log('PiP: Injecting content...');
                 timerParent = timerSection.parentNode;
                 const nextSibling = timerSection.nextSibling;
 
@@ -115,11 +112,8 @@ export async function togglePiP(): Promise<void> {
                     
                     const playPauseBtn = overlay.querySelector('.play-pause-btn') as HTMLElement | null;
                     if (playPauseBtn) {
-                        const playSvg2 = `<svg viewBox="0 0 24 24" width="min(12vmin, 2.8rem)" height="min(12vmin, 2.8rem)" stroke="currentColor" stroke-width="2" fill="currentColor" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
-                        const pauseSvg2 = `<svg viewBox="0 0 24 24" width="min(12vmin, 2.8rem)" height="min(12vmin, 2.8rem)" stroke="currentColor" stroke-width="2" fill="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`;
-                        
                         playPauseBtn.innerHTML = `
-                            ${state.isRunning ? pauseSvg2 : playSvg2}
+                            ${state.isRunning ? pauseSvg : playSvg}
                             <span class="pip-control-label">${state.isRunning ? 'Stop' : 'Resume'}</span>
                         `;
                     }
@@ -227,7 +221,6 @@ export async function togglePiP(): Promise<void> {
                 });
 
                 pipWindow.addEventListener('pagehide', () => {
-                    console.log('PiP: Closing and restoring...');
                     runPipCleanups();
                     pipWindow = null;
                     
@@ -247,7 +240,6 @@ export async function togglePiP(): Promise<void> {
                 });
 
                 updateUI();
-                console.log('PiP: Success');
 
             } catch (innerErr) {
                 console.error('PiP Injection Error:', innerErr);

@@ -8,9 +8,9 @@ import { initAuth, toggleAuthModal, getCurrentUser } from './modules/auth';
 import { syncDataToCloud, markLocalChangesPending } from './modules/sync';
 import { updateStatsUI } from './modules/stats';
 import { initPiP, togglePiP, updateActiveTaskDisplay } from './modules/pip';
-import { isUserTyping, debounce, trapFocus, customConfirm, escapeHtml, sanitizeHexColor } from './modules/utils';
+import { isUserTyping, debounce, trapFocus, customConfirm, renderCategoryLabelHtml } from './modules/utils';
 import { loadCategories, addCategory, CATEGORY_COLORS } from './modules/categories';
-import { state } from './modules/state';
+import { state, clampFiniteInt } from './modules/state';
 import { refreshIcons } from './modules/icons';
 
 // Setup Event Bridges
@@ -190,7 +190,7 @@ document.getElementById('cancel-settings-btn')?.addEventListener('click', () => 
 document.getElementById('test-alarm-btn')?.addEventListener('click', () => {
     const sound = elements.inputs.alarmSound.value as 'bell' | 'bird' | 'digital';
     const parsedVol = parseInt(elements.inputs.volume.value, 10);
-    const volume = Number.isNaN(parsedVol) ? 50 : parsedVol;
+    const volume = clampFiniteInt(parsedVol, 0, 100, 50);
     previewAlarm(sound, volume);
 });
 elements.saveSettingsBtn.addEventListener('click', () => {
@@ -236,9 +236,7 @@ function showCategoryPicker(anchorEl: HTMLElement, taskId: string): void {
         const item = document.createElement('button');
         item.type = 'button';
         item.className = 'category-picker-item';
-        const safeName = escapeHtml(cat.name);
-        const safeColor = sanitizeHexColor(cat.color);
-        item.innerHTML = `<span class="category-dot" style="background-color: ${safeColor}"></span><span>${safeName}</span>`;
+        item.innerHTML = renderCategoryLabelHtml(cat.name, cat.color);
         item.onclick = (e: MouseEvent) => {
             e.stopPropagation();
             updateTaskCategory(taskId, cat.id);
