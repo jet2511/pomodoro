@@ -1,7 +1,7 @@
 import { elements } from './modules/elements';
 import { loadSettings, stateEvents } from './modules/state';
 import { setMode, toggleTimer, skipPhase, timerEvents } from './modules/timer';
-import { loadTasks, addTask, toggleTaskComplete, setActiveTask, archiveTask, restoreTask, deletePermanently, emptyArchivedTasks, renderArchiveModal, updateTaskPomodoros, updateTaskCategory, taskEvents, getFirstIncompleteTask } from './modules/tasks';
+import { loadTasks, addTask, updateTask, startEditingTask, cancelEditingTask, getEditingTaskId, toggleTaskComplete, setActiveTask, archiveTask, restoreTask, deletePermanently, emptyArchivedTasks, renderArchiveModal, updateTaskPomodoros, updateTaskCategory, taskEvents, getFirstIncompleteTask } from './modules/tasks';
 import { toggleSettingsModal, saveSettings, applyTheme } from './modules/settings';
 import { updateVolume, previewAlarm } from './modules/audio';
 import { initAuth, toggleAuthModal, getCurrentUser } from './modules/auth';
@@ -78,8 +78,48 @@ elements.form.addEventListener('submit', (e: Event) => {
     }
 });
 
+function submitTaskEdit(taskId: string): void {
+    const formEl = elements.taskList.querySelector(`.task-edit-form[data-edit-id="${taskId}"]`) as HTMLElement | null;
+    if (!formEl) return;
+
+    const titleInput = formEl.querySelector('.task-edit-title-input') as HTMLInputElement | null;
+    const estInput = formEl.querySelector('.task-edit-est-input') as HTMLInputElement | null;
+    if (!titleInput || !estInput) return;
+
+    const ok = updateTask(taskId, titleInput.value, estInput.value);
+    if (!ok) {
+        titleInput.focus();
+        titleInput.classList.add('invalid');
+        return;
+    }
+    updateActiveTaskDisplay();
+}
+
 elements.taskList.addEventListener('click', async (e: Event) => {
     const target = e.target as HTMLElement;
+    const editBtn = target.closest('[data-action="edit"]') as HTMLElement | null;
+    if (editBtn && editBtn.dataset.id) {
+        closeCategoryPicker();
+        startEditingTask(editBtn.dataset.id);
+        return;
+    }
+
+    const saveEditBtn = target.closest('[data-action="save-edit"]') as HTMLElement | null;
+    if (saveEditBtn && saveEditBtn.dataset.id) {
+        submitTaskEdit(saveEditBtn.dataset.id);
+        return;
+    }
+
+    const cancelEditBtn = target.closest('[data-action="cancel-edit"]') as HTMLElement | null;
+    if (cancelEditBtn) {
+        cancelEditingTask();
+        return;
+    }
+
+    if (target.closest('.task-edit-form')) {
+        return;
+    }
+
     const categoryBtn = target.closest('[data-action="change-category"]') as HTMLElement | null;
     if (categoryBtn && categoryBtn.dataset.id) {
         showCategoryPicker(categoryBtn, categoryBtn.dataset.id);
@@ -105,6 +145,29 @@ elements.taskList.addEventListener('click', async (e: Event) => {
         archiveTask(archiveBtn.dataset.id);
         updateActiveTaskDisplay();
         return;
+    }
+});
+
+elements.taskList.addEventListener('keydown', (e: KeyboardEvent) => {
+    const editingId = getEditingTaskId();
+    if (!editingId) return;
+    const target = e.target as HTMLElement;
+    if (!target.closest('.task-edit-form')) return;
+
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        submitTaskEdit(editingId);
+    } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelEditingTask();
+    }
+});
+
+elements.taskList.addEventListener('input', (e: Event) => {
+    const target = e.target as HTMLElement;
+    if (target.classList.contains('task-edit-title-input')) {
+        target.classList.remove('invalid');
     }
 });
 
@@ -406,6 +469,10 @@ document.addEventListener('keydown', (e: KeyboardEvent) => {
         if (isAuthOpen) toggleAuthModal(false);
         if (isCategoryOpen) closeCategoryModal();
         if (isArchiveOpen) elements.archiveModal.classList.add('hidden');
+        if (!isSettingsOpen && !isAuthOpen && !isCategoryOpen && !isArchiveOpen && getEditingTaskId()) {
+            cancelEditingTask();
+            return;
+        }
     }
 
     // Keyboard Shortcuts (only if not typing and no modifier keys and no modal open)

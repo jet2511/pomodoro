@@ -6,6 +6,31 @@ import { escapeHtml, sanitizeHexColor } from './utils';
 
 const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+let editingTaskId: string | null = null;
+
+export function getEditingTaskId(): string | null {
+    return editingTaskId;
+}
+
+export function startEditingTask(id: string): void {
+    const task = state.tasks.find(t => t.id === id && !t.isArchived && !t.deletedAt);
+    if (!task) return;
+    editingTaskId = id;
+    renderTasks();
+
+    const titleInput = elements.taskList.querySelector('.task-edit-title-input') as HTMLInputElement | null;
+    if (titleInput) {
+        titleInput.focus();
+        titleInput.select();
+    }
+}
+
+export function cancelEditingTask(): void {
+    if (!editingTaskId) return;
+    editingTaskId = null;
+    renderTasks();
+}
+
 export const taskEvents = {
     onTaskActivated: () => { }
 };
@@ -123,6 +148,9 @@ export function archiveTask(id: string): void {
         if (state.activeTaskId === id) {
             state.activeTaskId = null;
         }
+        if (editingTaskId === id) {
+            editingTaskId = null;
+        }
         saveTasks();
         renderTasks();
         renderArchiveModal(elements.archiveSearchInput ? elements.archiveSearchInput.value : '');
@@ -153,6 +181,9 @@ export function deletePermanently(id: string): void {
     }
     if (state.activeTaskId === id) {
         state.activeTaskId = null;
+    }
+    if (editingTaskId === id) {
+        editingTaskId = null;
     }
     saveTasks();
     renderTasks();
@@ -266,6 +297,37 @@ export function updateTaskCategory(taskId: string, categoryId: string): void {
     }
 }
 
+export function updateTask(taskId: string, title: string, estPomodoros: string | number): boolean {
+    const task = state.tasks.find(t => t.id === taskId && !t.deletedAt);
+    if (!task) return false;
+
+    const trimmedTitle = title.trim().substring(0, 200);
+    if (!trimmedTitle) return false;
+
+    const parsedEst = typeof estPomodoros === 'string' ? parseInt(estPomodoros, 10) : estPomodoros;
+    const clampedEst = Math.min(100, Math.max(1, Number.isNaN(parsedEst) ? task.estPomodoros : parsedEst));
+
+    const hasChanged = task.title !== trimmedTitle || task.estPomodoros !== clampedEst;
+    if (!hasChanged) {
+        if (editingTaskId === taskId) {
+            editingTaskId = null;
+            renderTasks();
+        }
+        return true;
+    }
+
+    task.title = trimmedTitle;
+    task.estPomodoros = clampedEst;
+    task.updatedAt = Date.now();
+    if (editingTaskId === taskId) {
+        editingTaskId = null;
+    }
+    saveTasks();
+    renderTasks();
+    notifyStateChange();
+    return true;
+}
+
 export function updateTaskPomodoros(): void {
     if (!state.activeTaskId) return;
 
@@ -285,6 +347,9 @@ export function renderTasks(): void {
     }
 
     const activeTasks = state.tasks.filter(t => !t.isArchived && !t.deletedAt);
+    if (editingTaskId && !activeTasks.some(t => t.id === editingTaskId)) {
+        editingTaskId = null;
+    }
     const filteredTasks = state.selectedCategoryFilter === 'all'
         ? activeTasks
         : activeTasks.filter(t => (t.categoryId || 'cat_general') === state.selectedCategoryFilter);
@@ -303,9 +368,9 @@ export function renderTasks(): void {
     const existingElements = Array.from(elements.taskList.children);
     const existingMap = new Map<string, Element>();
     existingElements.forEach(el => {
-        const checkBtn = el.querySelector('[data-action="toggle"]') as HTMLElement | null;
-        if (checkBtn && checkBtn.dataset.id) {
-            existingMap.set(checkBtn.dataset.id, el);
+        const taskId = el.getAttribute('data-task-id');
+        if (taskId) {
+            existingMap.set(taskId, el);
         } else {
             el.remove();
         }
@@ -324,12 +389,62 @@ export function renderTasks(): void {
         const statsText = `${task.actualPomodoros} / ${task.estPomodoros} ${task.actualPomodoros === 1 && task.estPomodoros === 1 ? 'pomodoro' : 'pomodoros'}`;
 
         const actionsHtml = `
-            <button class="action-btn archive-btn" data-action="archive" data-id="${task.id}" title="Archive task" aria-label="Archive Task">
+            <button type="button" class="action-btn edit-btn" data-action="edit" data-id="${task.id}" title="Edit task" aria-label="Edit Task">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+            <button type="button" class="action-btn archive-btn" data-action="archive" data-id="${task.id}" title="Archive task" aria-label="Archive Task">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
             </button>
         `;
 
-        if (!item) {
+        const isEditing = editingTaskId === task.id;
+        if (isEditing) {
+            if (!item) {
+                item = document.createElement('div');
+                item.setAttribute('data-task-id', task.id);
+            } else {
+                existingMap.delete(task.id);
+            }
+            if (!item.classList.contains('editing')) {
+                item.className = `task-item editing ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
+                item.setAttribute('draggable', 'false');
+                item.innerHTML = `
+                    <div class="task-edit-form" data-edit-id="${task.id}">
+                        <input
+                            type="text"
+                            class="task-edit-title-input"
+                            value="${sanitizedTitle}"
+                            maxlength="200"
+                            aria-label="Edit task title"
+                            placeholder="Task title..."
+                        />
+                        <label class="task-edit-est-label" title="Estimated pomodoros">
+                            <span>Est</span>
+                            <input
+                                type="number"
+                                class="task-edit-est-input"
+                                value="${task.estPomodoros}"
+                                min="1"
+                                max="100"
+                                aria-label="Edit estimated pomodoros"
+                            />
+                        </label>
+                        <div class="task-edit-actions">
+                            <button type="button" class="task-edit-btn cancel" data-action="cancel-edit" data-id="${task.id}" title="Cancel (Esc)" aria-label="Cancel edit">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                            <button type="button" class="task-edit-btn save" data-action="save-edit" data-id="${task.id}">Save</button>
+                        </div>
+                    </div>
+                `;
+            }
+        } else {
+            if (item && item.classList.contains('editing')) {
+                item.remove();
+                existingMap.delete(task.id);
+                item = undefined;
+            }
+            if (!item) {
             item = document.createElement('div');
             item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
             item.innerHTML = `
@@ -380,17 +495,18 @@ export function renderTasks(): void {
                 }
                 if (draggedId && draggedId !== task.id) reorderTasks(draggedId, task.id);
             });
-        } else {
-            item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
-            const textEl = item.querySelector('.task-text') as HTMLElement;
-            if (textEl && textEl.innerHTML !== titleWithBadge) textEl.innerHTML = titleWithBadge;
-            const statsEl = item.querySelector('.task-stats') as HTMLElement;
-            if (statsEl && statsEl.textContent !== statsText) statsEl.textContent = statsText;
-            const actionsEl = item.querySelector('.task-actions') as HTMLElement;
-            if (actionsEl && actionsEl.innerHTML.trim() !== actionsHtml.trim()) {
-                actionsEl.innerHTML = actionsHtml;
+            } else {
+                item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
+                const textEl = item.querySelector('.task-text') as HTMLElement;
+                if (textEl && textEl.innerHTML !== titleWithBadge) textEl.innerHTML = titleWithBadge;
+                const statsEl = item.querySelector('.task-stats') as HTMLElement;
+                if (statsEl && statsEl.textContent !== statsText) statsEl.textContent = statsText;
+                const actionsEl = item.querySelector('.task-actions') as HTMLElement;
+                if (actionsEl && actionsEl.innerHTML.trim() !== actionsHtml.trim()) {
+                    actionsEl.innerHTML = actionsHtml;
+                }
+                existingMap.delete(task.id);
             }
-            existingMap.delete(task.id);
         }
 
         if (!currentSibling) {
