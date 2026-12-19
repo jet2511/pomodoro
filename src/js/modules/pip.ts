@@ -380,7 +380,7 @@ function copyStyles(targetWindow: Window): void {
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
-            gap: 0.4em !important;
+            gap: 0.45em !important;
         }
         .task-display-title {
             overflow: hidden !important;
@@ -393,7 +393,7 @@ function copyStyles(targetWindow: Window): void {
             font-size: 0.85em !important;
             font-weight: 700 !important;
             opacity: 0.9 !important;
-            padding-left: 0.4em !important;
+            padding-left: 0.45em !important;
             border-left: 1px solid rgba(255, 255, 255, 0.35) !important;
             font-variant-numeric: tabular-nums !important;
         }
@@ -511,26 +511,44 @@ export function updateActiveTaskDisplay(): void {
     if (!taskEl) return;
 
     const ownerDoc = taskEl.ownerDocument || document;
-    const activeTask = state.activeTaskId
-        ? state.tasks.find(t => t.id === state.activeTaskId && !t.deletedAt && !t.isArchived)
-        : state.tasks.find(t => t.isActive && !t.deletedAt && !t.isArchived);
+    const isVisibleTask = (t: typeof state.tasks[number]) => !t.deletedAt && !t.isArchived;
+    const activeTask =
+        (state.activeTaskId ? state.tasks.find(t => t.id === state.activeTaskId && isVisibleTask(t)) : undefined)
+        ?? state.tasks.find(t => t.isActive && isVisibleTask(t));
 
     if (activeTask) {
+        const titleText = activeTask.title;
+        const pomoText = activeTask.estPomodoros > 0
+            ? `${activeTask.actualPomodoros}/${activeTask.estPomodoros}`
+            : `${activeTask.actualPomodoros}`;
+
+        const existingTitle = taskEl.querySelector('.task-display-title');
+        const existingPomo = taskEl.querySelector('.task-display-pomo');
+        if (
+            existingTitle &&
+            existingPomo &&
+            existingTitle.textContent === titleText &&
+            existingPomo.textContent === pomoText
+        ) {
+            taskEl.classList.add('has-task');
+            return;
+        }
+
         const titleSpan = ownerDoc.createElement('span');
         titleSpan.className = 'task-display-title';
-        titleSpan.textContent = activeTask.title;
+        titleSpan.textContent = titleText;
 
         const pomoSpan = ownerDoc.createElement('span');
         pomoSpan.className = 'task-display-pomo';
-        pomoSpan.textContent = activeTask.estPomodoros > 0
-            ? `${activeTask.actualPomodoros}/${activeTask.estPomodoros}`
-            : `${activeTask.actualPomodoros}`;
+        pomoSpan.textContent = pomoText;
 
         taskEl.replaceChildren(titleSpan, pomoSpan);
         taskEl.classList.add('has-task');
         return;
     }
 
-    taskEl.replaceChildren();
+    if (taskEl.childNodes.length > 0) {
+        taskEl.replaceChildren();
+    }
     taskEl.classList.remove('has-task');
 }
