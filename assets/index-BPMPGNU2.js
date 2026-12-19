@@ -156,24 +156,38 @@ const stateEvents = {
 function notifyStateChange() {
   stateEvents.onStateChange(state);
 }
+const VALID_ALARM_SOUNDS = new Set(['bell', 'bird', 'digital']);
+const VALID_TICKING_SOUNDS = new Set(['none', 'tick', 'rain']);
+function clampFiniteInt(value, min, max, fallback) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+function sanitizeSettings(current, incoming) {
+  return {
+    pomodoro: clampFiniteInt(incoming.pomodoro, 1, 90, current.pomodoro),
+    shortBreak: clampFiniteInt(incoming.shortBreak, 1, 30, current.shortBreak),
+    longBreak: clampFiniteInt(incoming.longBreak, 1, 60, current.longBreak),
+    longBreakInterval: clampFiniteInt(incoming.longBreakInterval, 1, 10, current.longBreakInterval),
+    autoStartBreaks: typeof incoming.autoStartBreaks === 'boolean' ? incoming.autoStartBreaks : current.autoStartBreaks,
+    autoStartPomodoros: typeof incoming.autoStartPomodoros === 'boolean' ? incoming.autoStartPomodoros : current.autoStartPomodoros,
+    alarmSound: VALID_ALARM_SOUNDS.has(incoming.alarmSound) ? incoming.alarmSound : current.alarmSound,
+    tickingSound: VALID_TICKING_SOUNDS.has(incoming.tickingSound) ? incoming.tickingSound : current.tickingSound,
+    volume: clampFiniteInt(incoming.volume, 0, 100, current.volume),
+    darkMode: typeof incoming.darkMode === 'boolean' ? incoming.darkMode : current.darkMode
+  };
+}
 function loadSettings() {
   const saved = localStorage.getItem('pomodoro_settings');
   if (saved) {
     try {
       const data = JSON.parse(saved);
-      if (data.settings) {
-        state.settings = {
-          ...state.settings,
-          ...data.settings
-        };
-      } else if (data.pomodoro) {
+      if (data.settings && typeof data.settings === 'object') {
+        state.settings = sanitizeSettings(state.settings, data.settings);
+      } else if (data.pomodoro !== undefined) {
         // legacy format check
-        state.settings = {
-          ...state.settings,
-          ...data
-        };
+        state.settings = sanitizeSettings(state.settings, data);
       }
-      state.focusHistory = data.focusHistory || {};
+      state.focusHistory = data.focusHistory && typeof data.focusHistory === 'object' ? data.focusHistory : {};
     } catch (e) {
       console.error("Failed to parse pomodoro_settings from localStorage", e);
     }
@@ -189,10 +203,14 @@ function saveSettings$1() {
     }
     state.focusHistory = newHistory;
   }
-  localStorage.setItem('pomodoro_settings', JSON.stringify({
-    settings: state.settings,
-    focusHistory: state.focusHistory
-  }));
+  try {
+    localStorage.setItem('pomodoro_settings', JSON.stringify({
+      settings: state.settings,
+      focusHistory: state.focusHistory
+    }));
+  } catch (e) {
+    console.error("Failed to save pomodoro_settings to localStorage", e);
+  }
 }
 function resetLocalState() {
   state.pomodorosCompleted = 0;
@@ -606,7 +624,7 @@ function formatTime(seconds) {
 function updateDisplay() {
   elements.timeDisplay.textContent = formatTime(state.timeRemaining);
   const totalTime = state.settings[state.mode] * 60;
-  const mathPercent = Math.max(0, state.timeRemaining / totalTime);
+  const mathPercent = Math.min(1, Math.max(0, state.timeRemaining / totalTime));
   const percentage = mathPercent * 100;
   setProgress(100 - percentage);
   document.title = `${formatTime(state.timeRemaining)} - ${getModeName(state.mode)}`;
@@ -648,6 +666,27 @@ async function setMode(mode) {
   updateDisplay();
   updateStatusText();
   updateFavicon(mode);
+}
+
+/**
+ * Re-applies the current mode's duration after a settings change, but only when the
+ * timer is idle and untouched, so a paused session is never reset.
+ * @param previousMinutes - Duration (minutes) of the current mode before the change
+ */
+function applyDurationChange(previousMinutes) {
+  if (state.isRunning || state.settings[state.mode] === previousMinutes) return;
+  const untouched = state.timeRemaining === previousMinutes * 60;
+  if (untouched) {
+    if (autoStartTimeoutId !== null) {
+      // Update the upcoming auto-start session's duration without cancelling the countdown
+      state.timeRemaining = state.settings[state.mode] * 60;
+      updateDisplay();
+      return;
+    }
+    void setMode(state.mode);
+  } else {
+    updateDisplay();
+  }
 }
 function updateStatusText() {
   if (state.isRunning) {
@@ -770,13 +809,17 @@ function handleTimerComplete(isSkipped = false) {
       const elapsedSeconds = Math.round(sessionAccumulatedMs / 1000);
       state.focusHistory[today].seconds += elapsedSeconds;
       sessionAccumulatedMs = 0;
+      saveSettings$1(); // writes settings + focusHistory to localStorage
       notifyStateChange();
 
       // Notify tasks module via app.js
       timerEvents.onPomodoroComplete();
     }
-    if (state.pomodorosCompleted > 0 && state.pomodorosCompleted % state.settings.longBreakInterval === 0) {
-      if (!isSkipped) showNotification('Pomodoro Completed!', 'Time for a long break.');
+
+    // Only a completed (not skipped) pomodoro can earn a long break
+    const isLongBreakDue = !isSkipped && state.pomodorosCompleted > 0 && state.pomodorosCompleted % state.settings.longBreakInterval === 0;
+    if (isLongBreakDue) {
+      showNotification('Pomodoro Completed!', 'Time for a long break.');
       setMode('longBreak');
     } else {
       if (!isSkipped) showNotification('Pomodoro Completed!', 'Time for a short break.');
@@ -1343,6 +1386,7 @@ function applyTheme(darkMode = state.settings.darkMode) {
   }
 }
 function saveSettings() {
+  const previousMinutes = state.settings[state.mode];
   state.settings.pomodoro = Math.min(90, Math.max(1, parseInt(elements.inputs.pomodoro.value) || 25));
   state.settings.shortBreak = Math.min(30, Math.max(1, parseInt(elements.inputs.shortBreak.value) || 5));
   state.settings.longBreak = Math.min(60, Math.max(1, parseInt(elements.inputs.longBreak.value) || 15));
@@ -1351,14 +1395,13 @@ function saveSettings() {
   state.settings.autoStartPomodoros = elements.inputs.autoStartPomodoros.checked;
   state.settings.alarmSound = elements.inputs.alarmSound.value;
   state.settings.tickingSound = elements.inputs.tickingSound.value;
-  state.settings.volume = parseInt(elements.inputs.volume.value);
+  const parsedVolume = parseInt(elements.inputs.volume.value, 10);
+  state.settings.volume = Number.isFinite(parsedVolume) ? Math.min(100, Math.max(0, parsedVolume)) : state.settings.volume;
   state.settings.darkMode = elements.inputs.darkMode.checked;
   saveSettings$1();
   applyTheme();
   updateVolume();
-  if (!state.isRunning) {
-    setMode(state.mode);
-  }
+  applyDurationChange(previousMinutes);
   notifyStateChange();
 }
 function toggleSettingsModal(show) {
@@ -1574,6 +1617,7 @@ async function syncDataToCloud(user) {
     isSyncing = false;
   }
 }
+const mergeRemoteSettings = sanitizeSettings;
 async function setupRealtimeSync(user) {
   if (!user) return;
   const db = getDbRef() || (await initFirestore());
@@ -1602,16 +1646,12 @@ async function setupRealtimeSync(user) {
         try {
           // Merge Settings (skip overwrite while local changes are pending)
           if (!hasPendingLocalChanges && data.settings && typeof data.settings === 'object') {
-            state.settings = {
-              ...state.settings,
-              ...data.settings
-            };
+            const previousMinutes = state.settings[state.mode];
+            state.settings = mergeRemoteSettings(state.settings, data.settings);
             applySettingsToUI();
             applyTheme();
             updateVolume();
-            if (!state.isRunning) {
-              setMode(state.mode);
-            }
+            applyDurationChange(previousMinutes);
           }
 
           // Merge Tasks (LWW by updatedAt)
@@ -2759,7 +2799,10 @@ timerEvents.onPomodoroStart = async () => {
   }
 };
 taskEvents.onTaskActivated = () => {
-  setMode('pomodoro');
+  // Only leave a break; never restart a pomodoro that is paused or running
+  if (state.mode !== 'pomodoro') {
+    setMode('pomodoro');
+  }
   updateActiveTaskDisplay();
 };
 
