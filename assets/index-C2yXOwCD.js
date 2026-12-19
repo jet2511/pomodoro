@@ -93,8 +93,6 @@ const elements = {
   // Stats
   statTotalPomodoros: document.getElementById('stat-total-pomodoros'),
   statTodayTime: document.getElementById('stat-today-time'),
-  // Timer Section
-  timerSection: document.querySelector('.timer-section'),
   // PiP
   pipBtn: document.getElementById('pip-btn'),
   // Categories
@@ -156,6 +154,7 @@ const stateEvents = {
 function notifyStateChange() {
   stateEvents.onStateChange(state);
 }
+const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const VALID_ALARM_SOUNDS = new Set(['bell', 'bird', 'digital']);
 const VALID_TICKING_SOUNDS = new Set(['none', 'tick', 'rain']);
 function clampFiniteInt(value, min, max, fallback) {
@@ -332,42 +331,30 @@ function startFallbackAmbient(type) {
     noiseSource = src;
   }
 }
-function previewAlarm(alarmSound, volume) {
-  const sound = elements.sounds[alarmSound];
-  const clampedVol = Math.min(1, Math.max(0, volume / 100));
-  if (sound) {
-    sound.volume = clampedVol;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      playFallbackAlarm(alarmSound, volume);
-      return;
-    }
-    if (!sound.src && sound.dataset.src) {
-      sound.src = sound.dataset.src;
-      sound.load();
-    }
-    sound.currentTime = 0;
-    sound.play().catch(() => playFallbackAlarm(alarmSound, volume));
-  } else {
-    playFallbackAlarm(alarmSound, volume);
+function ensureAudioLoaded(sound) {
+  if (!sound.src && sound.dataset.src) {
+    sound.src = sound.dataset.src;
+    sound.load();
   }
 }
-function playAlarm() {
-  const alarmSound = state.settings.alarmSound;
+function playAlarmSound(alarmSound, volumeOverride) {
   const sound = elements.sounds[alarmSound];
-  if (sound) {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      playFallbackAlarm(alarmSound);
-      return;
-    }
-    if (!sound.src && sound.dataset.src) {
-      sound.src = sound.dataset.src;
-      sound.load();
-    }
-    sound.currentTime = 0;
-    sound.play().catch(() => playFallbackAlarm(alarmSound));
-  } else {
-    playFallbackAlarm(alarmSound);
+  if (!sound || typeof navigator !== 'undefined' && !navigator.onLine) {
+    playFallbackAlarm(alarmSound, volumeOverride);
+    return;
   }
+  if (volumeOverride !== undefined) {
+    sound.volume = Math.min(1, Math.max(0, volumeOverride / 100));
+  }
+  ensureAudioLoaded(sound);
+  sound.currentTime = 0;
+  sound.play().catch(() => playFallbackAlarm(alarmSound, volumeOverride));
+}
+function previewAlarm(alarmSound, volume) {
+  playAlarmSound(alarmSound, volume);
+}
+function playAlarm() {
+  playAlarmSound(state.settings.alarmSound);
 }
 function toggleBackgroundSound(play) {
   if (elements.sounds.tick) elements.sounds.tick.pause();
@@ -376,21 +363,14 @@ function toggleBackgroundSound(play) {
   if (play && state.settings.tickingSound !== 'none') {
     const tickingSound = state.settings.tickingSound;
     if (tickingSound === 'tick' || tickingSound === 'rain') {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const sound = elements.sounds[tickingSound];
+      if (!sound || typeof navigator !== 'undefined' && !navigator.onLine) {
         startFallbackAmbient(tickingSound);
         return;
       }
-      const sound = elements.sounds[tickingSound];
-      if (sound) {
-        if (!sound.src && sound.dataset.src) {
-          sound.src = sound.dataset.src;
-          sound.load();
-        }
-        sound.loop = true;
-        sound.play().catch(() => startFallbackAmbient(tickingSound));
-      } else {
-        startFallbackAmbient(tickingSound);
-      }
+      ensureAudioLoaded(sound);
+      sound.loop = true;
+      sound.play().catch(() => startFallbackAmbient(tickingSound));
     }
   }
 }
@@ -422,6 +402,30 @@ function sanitizeHexColor(color, fallback = '#6B7280') {
   if (!color) return fallback;
   const trimmed = color.trim();
   return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed : fallback;
+}
+
+/**
+ * Returns a YYYY-MM-DD date key in the user's local timezone
+ */
+function getTodayKey(date = new Date()) {
+  return date.toLocaleDateString('en-CA');
+}
+
+/**
+ * Formats actual/estimated pomodoro counts with singular/plural label
+ */
+function formatPomodoroStats(actual, estimated) {
+  const unit = actual === 1 && estimated === 1 ? 'pomodoro' : 'pomodoros';
+  return `${actual} / ${estimated} ${unit}`;
+}
+
+/**
+ * Renders safe HTML for a category color dot and escaped label
+ */
+function renderCategoryLabelHtml(name, color) {
+  const safeName = escapeHtml(name);
+  const safeColor = sanitizeHexColor(color);
+  return `<span class="category-dot" style="background-color: ${safeColor}"></span><span>${safeName}</span>`;
 }
 
 /**
@@ -798,7 +802,7 @@ function handleTimerComplete(isSkipped = false) {
       state.pomodorosCompleted++;
 
       // Record Analytics
-      const today = new Date().toLocaleDateString('en-CA');
+      const today = getTodayKey();
       if (!state.focusHistory[today]) {
         state.focusHistory[today] = {
           seconds: 0,
@@ -877,6 +881,11 @@ const CATEGORY_COLORS = ['#4F46E5',
 const categoryEvents = {
   onCategoryChanged: () => {}
 };
+function ensureCategories() {
+  if (!state.categories || state.categories.length === 0) {
+    state.categories = [...DEFAULT_CATEGORIES];
+  }
+}
 function loadCategories() {
   const saved = localStorage.getItem('pomodoro_categories');
   if (saved) {
@@ -888,15 +897,12 @@ function loadCategories() {
   } else {
     state.categories = [...DEFAULT_CATEGORIES];
   }
-  if (!state.categories || state.categories.length === 0) {
-    state.categories = [...DEFAULT_CATEGORIES];
-  }
+  ensureCategories();
   renderCategoryFilters();
   renderCategoryOptions();
 }
-const TOMBSTONE_TTL_MS$1 = 30 * 24 * 60 * 60 * 1000;
 function saveCategories() {
-  const cutoff = Date.now() - TOMBSTONE_TTL_MS$1;
+  const cutoff = Date.now() - TOMBSTONE_TTL_MS;
   state.categories = state.categories.filter(c => !c.deletedAt || c.deletedAt > cutoff);
   localStorage.setItem('pomodoro_categories', JSON.stringify(state.categories));
 }
@@ -931,9 +937,7 @@ function setCategoryFilter(id) {
 }
 function renderCategoryFilters() {
   if (!elements.categoryFiltersContainer) return;
-  if (!state.categories || state.categories.length === 0) {
-    state.categories = [...DEFAULT_CATEGORIES];
-  }
+  ensureCategories();
   elements.categoryFiltersContainer.innerHTML = '';
 
   // 'All' button
@@ -950,9 +954,7 @@ function renderCategoryFilters() {
     btn.type = 'button';
     btn.className = `category-filter-btn ${state.selectedCategoryFilter === cat.id ? 'active' : ''}`;
     btn.setAttribute('data-category-id', cat.id);
-    const safeName = escapeHtml(cat.name);
-    const safeColor = sanitizeHexColor(cat.color);
-    btn.innerHTML = `<span class="category-dot" style="background-color: ${safeColor}"></span><span>${safeName}</span>`;
+    btn.innerHTML = renderCategoryLabelHtml(cat.name, cat.color);
     btn.onclick = () => setCategoryFilter(cat.id);
     elements.categoryFiltersContainer.appendChild(btn);
   });
@@ -977,9 +979,7 @@ function renderCategoryFilters() {
 }
 function renderCategoryOptions() {
   if (!elements.taskCategorySelect) return;
-  if (!state.categories || state.categories.length === 0) {
-    state.categories = [...DEFAULT_CATEGORIES];
-  }
+  ensureCategories();
   elements.taskCategorySelect.innerHTML = '';
   state.categories.filter(c => !c.deletedAt).forEach(cat => {
     const opt = document.createElement('option');
@@ -992,7 +992,26 @@ function renderCategoryOptions() {
   });
 }
 
-const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+let editingTaskId = null;
+function getEditingTaskId() {
+  return editingTaskId;
+}
+function startEditingTask(id) {
+  const task = state.tasks.find(t => t.id === id && !t.isArchived && !t.deletedAt);
+  if (!task) return;
+  editingTaskId = id;
+  renderTasks();
+  const titleInput = elements.taskList.querySelector('.task-edit-title-input');
+  if (titleInput) {
+    titleInput.focus();
+    titleInput.select();
+  }
+}
+function cancelEditingTask() {
+  if (!editingTaskId) return;
+  editingTaskId = null;
+  renderTasks();
+}
 const taskEvents = {
   onTaskActivated: () => {}
 };
@@ -1099,6 +1118,9 @@ function archiveTask(id) {
     if (state.activeTaskId === id) {
       state.activeTaskId = null;
     }
+    if (editingTaskId === id) {
+      editingTaskId = null;
+    }
     saveTasks();
     renderTasks();
     renderArchiveModal(elements.archiveSearchInput ? elements.archiveSearchInput.value : '');
@@ -1127,6 +1149,9 @@ function deletePermanently(id) {
   }
   if (state.activeTaskId === id) {
     state.activeTaskId = null;
+  }
+  if (editingTaskId === id) {
+    editingTaskId = null;
   }
   saveTasks();
   renderTasks();
@@ -1188,8 +1213,6 @@ function renderArchiveModal(searchQuery = '') {
     item.setAttribute('data-task-id', task.id);
     const sanitizedTitle = escapeHtml(task.title);
     const cat = getCategoryById(task.categoryId);
-    const safeCatName = escapeHtml(cat.name);
-    const safeColor = sanitizeHexColor(cat.color);
     item.innerHTML = `
             <div class="archive-task-check">
                 <svg viewBox="0 0 448 512" width="12" height="12" fill="currentColor"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"/></svg>
@@ -1198,11 +1221,10 @@ function renderArchiveModal(searchQuery = '') {
                 <div class="archive-task-title">
                     <span class="task-title-text">${sanitizedTitle}</span>
                     <span class="task-category-badge-static">
-                        <span class="category-dot" style="background-color: ${safeColor}"></span>
-                        <span>${safeCatName}</span>
+                        ${renderCategoryLabelHtml(cat.name, cat.color)}
                     </span>
                 </div>
-                <div class="archive-task-stats">${task.actualPomodoros} / ${task.estPomodoros} ${task.actualPomodoros === 1 && task.estPomodoros === 1 ? 'pomodoro' : 'pomodoros'}</div>
+                <div class="archive-task-stats">${formatPomodoroStats(task.actualPomodoros, task.estPomodoros)}</div>
             </div>
             <div class="archive-task-actions">
                 <button class="action-btn restore-btn" data-action="restore" data-id="${task.id}" title="Restore to task list" aria-label="Restore task">
@@ -1226,6 +1248,32 @@ function updateTaskCategory(taskId, categoryId) {
     notifyStateChange();
   }
 }
+function updateTask(taskId, title, estPomodoros) {
+  const task = state.tasks.find(t => t.id === taskId && !t.deletedAt);
+  if (!task) return false;
+  const trimmedTitle = title.trim().substring(0, 200);
+  if (!trimmedTitle) return false;
+  const parsedEst = typeof estPomodoros === 'string' ? parseInt(estPomodoros, 10) : Math.trunc(estPomodoros);
+  const clampedEst = Math.min(100, Math.max(1, Number.isFinite(parsedEst) ? parsedEst : task.estPomodoros));
+  const hasChanged = task.title !== trimmedTitle || task.estPomodoros !== clampedEst;
+  if (!hasChanged) {
+    if (editingTaskId === taskId) {
+      editingTaskId = null;
+      renderTasks();
+    }
+    return true;
+  }
+  task.title = trimmedTitle;
+  task.estPomodoros = clampedEst;
+  task.updatedAt = Date.now();
+  if (editingTaskId === taskId) {
+    editingTaskId = null;
+  }
+  saveTasks();
+  renderTasks();
+  notifyStateChange();
+  return true;
+}
 function updateTaskPomodoros() {
   if (!state.activeTaskId) return;
   const task = state.tasks.find(t => t.id === state.activeTaskId && !t.deletedAt);
@@ -1243,6 +1291,9 @@ function renderTasks() {
   }
   const activeTasks = state.tasks.filter(t => !t.isArchived && !t.deletedAt);
   const filteredTasks = state.selectedCategoryFilter === 'all' ? activeTasks : activeTasks.filter(t => (t.categoryId || 'cat_general') === state.selectedCategoryFilter);
+  if (editingTaskId && !filteredTasks.some(t => t.id === editingTaskId)) {
+    editingTaskId = null;
+  }
   updateArchiveBadgeCount();
   if (filteredTasks.length === 0) {
     const msg = activeTasks.length === 0 ? 'No tasks yet. Add one above!' : 'No tasks in this category.';
@@ -1254,9 +1305,9 @@ function renderTasks() {
   const existingElements = Array.from(elements.taskList.children);
   const existingMap = new Map();
   existingElements.forEach(el => {
-    const checkBtn = el.querySelector('[data-action="toggle"]');
-    if (checkBtn && checkBtn.dataset.id) {
-      existingMap.set(checkBtn.dataset.id, el);
+    const taskId = el.getAttribute('data-task-id');
+    if (taskId) {
+      existingMap.set(taskId, el);
     } else {
       el.remove();
     }
@@ -1267,81 +1318,135 @@ function renderTasks() {
     const sanitizedTitle = escapeHtml(task.title);
     const cat = getCategoryById(task.categoryId);
     const safeCatName = escapeHtml(cat.name);
-    const safeColor = sanitizeHexColor(cat.color);
-    const categoryBadgeHtml = `<button type="button" class="task-category-badge" data-action="change-category" data-id="${task.id}" title="Click to change category" aria-label="Category: ${safeCatName}"><span class="category-dot" style="background-color: ${safeColor}"></span><span>${safeCatName}</span><svg class="category-chevron" viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none"><path d="M6 9l6 6 6-6"/></svg></button>`;
+    const categoryBadgeHtml = `<button type="button" class="task-category-badge" data-action="change-category" data-id="${task.id}" title="Click to change category" aria-label="Category: ${safeCatName}">${renderCategoryLabelHtml(cat.name, cat.color)}<svg class="category-chevron" viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none"><path d="M6 9l6 6 6-6"/></svg></button>`;
     const titleWithBadge = `<span class="task-title-text">${sanitizedTitle}</span> ${categoryBadgeHtml}`;
-    const statsText = `${task.actualPomodoros} / ${task.estPomodoros} ${task.actualPomodoros === 1 && task.estPomodoros === 1 ? 'pomodoro' : 'pomodoros'}`;
+    const statsText = formatPomodoroStats(task.actualPomodoros, task.estPomodoros);
     const actionsHtml = `
-            <button class="action-btn archive-btn" data-action="archive" data-id="${task.id}" title="Archive task" aria-label="Archive Task">
+            <button type="button" class="action-btn edit-btn" data-action="edit" data-id="${task.id}" title="Edit task" aria-label="Edit Task">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+            <button type="button" class="action-btn archive-btn" data-action="archive" data-id="${task.id}" title="Archive task" aria-label="Archive Task">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
             </button>
         `;
-    if (!item) {
-      item = document.createElement('div');
-      item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
-      item.innerHTML = `
-                <div class="task-check" data-action="toggle" data-id="${task.id}" title="Toggle completion">
-                    <svg viewBox="0 0 448 512" width="14" height="14" fill="currentColor"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"/></svg>
-                </div>
-                <div class="task-content" data-action="activate" data-id="${task.id}" draggable="true">
-                    <div class="task-text">${titleWithBadge}</div>
-                    <div class="task-stats">${statsText}</div>
-                </div>
-                <div class="task-actions">
-                    ${actionsHtml}
-                </div>
-            `;
-      item.setAttribute('data-task-id', task.id);
-      item.addEventListener('dragstart', e => {
-        if (item) item.classList.add('dragging');
-        if (e && e.dataTransfer) {
-          try {
-            e.dataTransfer.setData('text/plain', task.id);
-          } catch (_) {}
-          e.dataTransfer.effectAllowed = 'move';
-        }
-      });
-      item.addEventListener('dragend', () => {
-        if (item) {
-          item.classList.remove('dragging');
-          document.querySelectorAll('.task-item').forEach(el => el.classList.remove('drag-over'));
-        }
-      });
-      item.addEventListener('dragover', e => {
-        e.preventDefault();
-        if (item) {
+    const isEditing = editingTaskId === task.id;
+    if (isEditing) {
+      if (!item) {
+        item = document.createElement('div');
+        item.setAttribute('data-task-id', task.id);
+      } else {
+        existingMap.delete(task.id);
+      }
+      if (!item.classList.contains('editing')) {
+        item.className = `task-item editing ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
+        item.setAttribute('draggable', 'false');
+        item.innerHTML = `
+                    <div class="task-edit-form" data-edit-id="${task.id}">
+                        <input
+                            type="text"
+                            class="task-edit-title-input"
+                            value="${sanitizedTitle}"
+                            maxlength="200"
+                            aria-label="Edit task title"
+                            placeholder="Task title..."
+                        />
+                        <label class="task-edit-est-label" title="Estimated pomodoros">
+                            <span>Est</span>
+                            <input
+                                type="number"
+                                class="task-edit-est-input"
+                                value="${task.estPomodoros}"
+                                min="1"
+                                max="100"
+                                aria-label="Edit estimated pomodoros"
+                            />
+                        </label>
+                        <div class="task-edit-actions">
+                            <button type="button" class="task-edit-btn cancel" data-action="cancel-edit" data-id="${task.id}" title="Cancel (Esc)" aria-label="Cancel edit">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                            <button type="button" class="task-edit-btn save" data-action="save-edit" data-id="${task.id}">Save</button>
+                        </div>
+                    </div>
+                `;
+      }
+    } else {
+      if (item && item.classList.contains('editing')) {
+        item.remove();
+        existingMap.delete(task.id);
+        item = undefined;
+      }
+      if (!item) {
+        item = document.createElement('div');
+        item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
+        item.innerHTML = `
+                    <div class="task-check" data-action="toggle" data-id="${task.id}" title="Toggle completion">
+                        <svg viewBox="0 0 448 512" width="14" height="14" fill="currentColor"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"/></svg>
+                    </div>
+                    <div class="task-content" data-action="activate" data-id="${task.id}" draggable="true">
+                        <div class="task-text">${titleWithBadge}</div>
+                        <div class="task-stats">${statsText}</div>
+                    </div>
+                    <div class="task-actions">
+                        ${actionsHtml}
+                    </div>
+                `;
+        item.setAttribute('data-task-id', task.id);
+        item.addEventListener('dragstart', e => {
+          if (!item || item.classList.contains('editing')) {
+            e.preventDefault();
+            return;
+          }
+          item.classList.add('dragging');
+          if (e && e.dataTransfer) {
+            try {
+              e.dataTransfer.setData('text/plain', task.id);
+            } catch (_) {}
+            e.dataTransfer.effectAllowed = 'move';
+          }
+        });
+        item.addEventListener('dragend', () => {
+          if (item) {
+            item.classList.remove('dragging');
+            document.querySelectorAll('.task-item').forEach(el => el.classList.remove('drag-over'));
+          }
+        });
+        item.addEventListener('dragover', e => {
+          if (!item || item.classList.contains('editing')) return;
+          e.preventDefault();
           if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
           item.classList.add('drag-over');
+        });
+        item.addEventListener('dragleave', () => {
+          if (item) item.classList.remove('drag-over');
+        });
+        item.addEventListener('drop', e => {
+          if (!item || item.classList.contains('editing')) return;
+          e.preventDefault();
+          let draggedId = '';
+          if (e.dataTransfer) {
+            try {
+              draggedId = e.dataTransfer.getData('text/plain');
+            } catch (_) {}
+          }
+          if (!draggedId) {
+            const draggingEl = document.querySelector('.task-item.dragging');
+            if (draggingEl) draggedId = draggingEl.getAttribute('data-task-id') || '';
+          }
+          if (draggedId && draggedId !== task.id) reorderTasks(draggedId, task.id);
+        });
+      } else {
+        item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
+        const textEl = item.querySelector('.task-text');
+        if (textEl && textEl.innerHTML !== titleWithBadge) textEl.innerHTML = titleWithBadge;
+        const statsEl = item.querySelector('.task-stats');
+        if (statsEl && statsEl.textContent !== statsText) statsEl.textContent = statsText;
+        const actionsEl = item.querySelector('.task-actions');
+        if (actionsEl && actionsEl.innerHTML.trim() !== actionsHtml.trim()) {
+          actionsEl.innerHTML = actionsHtml;
         }
-      });
-      item.addEventListener('dragleave', () => {
-        if (item) item.classList.remove('drag-over');
-      });
-      item.addEventListener('drop', e => {
-        e.preventDefault();
-        let draggedId = '';
-        if (e.dataTransfer) {
-          try {
-            draggedId = e.dataTransfer.getData('text/plain');
-          } catch (_) {}
-        }
-        if (!draggedId) {
-          const draggingEl = document.querySelector('.task-item.dragging');
-          if (draggingEl) draggedId = draggingEl.getAttribute('data-task-id') || '';
-        }
-        if (draggedId && draggedId !== task.id) reorderTasks(draggedId, task.id);
-      });
-    } else {
-      item.className = `task-item ${task.isActive ? 'active' : ''} ${task.isCompleted ? 'completed' : ''}`;
-      const textEl = item.querySelector('.task-text');
-      if (textEl && textEl.innerHTML !== titleWithBadge) textEl.innerHTML = titleWithBadge;
-      const statsEl = item.querySelector('.task-stats');
-      if (statsEl && statsEl.textContent !== statsText) statsEl.textContent = statsText;
-      const actionsEl = item.querySelector('.task-actions');
-      if (actionsEl && actionsEl.innerHTML.trim() !== actionsHtml.trim()) {
-        actionsEl.innerHTML = actionsHtml;
+        existingMap.delete(task.id);
       }
-      existingMap.delete(task.id);
     }
     if (!currentSibling) {
       if (elements.taskList.firstChild !== item) elements.taskList.prepend(item);
@@ -1387,17 +1492,19 @@ function applyTheme(darkMode = state.settings.darkMode) {
 }
 function saveSettings() {
   const previousMinutes = state.settings[state.mode];
-  state.settings.pomodoro = Math.min(90, Math.max(1, parseInt(elements.inputs.pomodoro.value) || 25));
-  state.settings.shortBreak = Math.min(30, Math.max(1, parseInt(elements.inputs.shortBreak.value) || 5));
-  state.settings.longBreak = Math.min(60, Math.max(1, parseInt(elements.inputs.longBreak.value) || 15));
-  state.settings.longBreakInterval = Math.min(10, Math.max(1, parseInt(elements.inputs.longBreakInterval.value) || 4));
-  state.settings.autoStartBreaks = elements.inputs.autoStartBreaks.checked;
-  state.settings.autoStartPomodoros = elements.inputs.autoStartPomodoros.checked;
-  state.settings.alarmSound = elements.inputs.alarmSound.value;
-  state.settings.tickingSound = elements.inputs.tickingSound.value;
   const parsedVolume = parseInt(elements.inputs.volume.value, 10);
-  state.settings.volume = Number.isFinite(parsedVolume) ? Math.min(100, Math.max(0, parsedVolume)) : state.settings.volume;
-  state.settings.darkMode = elements.inputs.darkMode.checked;
+  state.settings = sanitizeSettings(state.settings, {
+    pomodoro: parseInt(elements.inputs.pomodoro.value, 10) || 25,
+    shortBreak: parseInt(elements.inputs.shortBreak.value, 10) || 5,
+    longBreak: parseInt(elements.inputs.longBreak.value, 10) || 15,
+    longBreakInterval: parseInt(elements.inputs.longBreakInterval.value, 10) || 4,
+    autoStartBreaks: elements.inputs.autoStartBreaks.checked,
+    autoStartPomodoros: elements.inputs.autoStartPomodoros.checked,
+    alarmSound: elements.inputs.alarmSound.value,
+    tickingSound: elements.inputs.tickingSound.value,
+    volume: parsedVolume,
+    darkMode: elements.inputs.darkMode.checked
+  });
   saveSettings$1();
   applyTheme();
   updateVolume();
@@ -1534,7 +1641,7 @@ function getGoogleProviderRef() {
 }
 
 function updateStatsUI() {
-  const today = new Date().toLocaleDateString('en-CA');
+  const today = getTodayKey();
   const todayData = state.focusHistory[today] || {
     seconds: 0};
 
@@ -1737,19 +1844,17 @@ async function togglePiP() {
   try {
     const timerSection = document.querySelector('.timer-section');
     if (!timerSection) return console.error('Timer section not found');
-    console.log('PiP: Requesting window...');
+
     // Request a 20% smaller 1:1 square window (240x240)
     pipWindow = await window.documentPictureInPicture.requestWindow({
       width: 240,
       height: 240
     });
-    console.log('PiP: Copying styles...');
     copyStyles(pipWindow);
 
     // Defer injection to ensure PiP window document is fully ready
     requestAnimationFrame(() => {
       try {
-        console.log('PiP: Injecting content...');
         timerParent = timerSection.parentNode;
         const nextSibling = timerSection.nextSibling;
 
@@ -1808,10 +1913,8 @@ async function togglePiP() {
           }
           const playPauseBtn = overlay.querySelector('.play-pause-btn');
           if (playPauseBtn) {
-            const playSvg2 = `<svg viewBox="0 0 24 24" width="min(12vmin, 2.8rem)" height="min(12vmin, 2.8rem)" stroke="currentColor" stroke-width="2" fill="currentColor" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
-            const pauseSvg2 = `<svg viewBox="0 0 24 24" width="min(12vmin, 2.8rem)" height="min(12vmin, 2.8rem)" stroke="currentColor" stroke-width="2" fill="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`;
             playPauseBtn.innerHTML = `
-                            ${state.isRunning ? pauseSvg2 : playSvg2}
+                            ${state.isRunning ? pauseSvg : playSvg}
                             <span class="pip-control-label">${state.isRunning ? 'Stop' : 'Resume'}</span>
                         `;
           }
@@ -1829,6 +1932,7 @@ async function togglePiP() {
           taskObserver.observe(taskList, {
             childList: true,
             subtree: true,
+            characterData: true,
             attributes: true,
             attributeFilter: ['class']
           });
@@ -1912,7 +2016,6 @@ async function togglePiP() {
           targetDoc.removeEventListener('keydown', keydownHandler);
         });
         pipWindow.addEventListener('pagehide', () => {
-          console.log('PiP: Closing and restoring...');
           runPipCleanups();
           pipWindow = null;
           if (pipTaskEl && originalTaskParent) {
@@ -1928,7 +2031,6 @@ async function togglePiP() {
           }
         });
         updateUI();
-        console.log('PiP: Success');
       } catch (innerErr) {
         console.error('PiP Injection Error:', innerErr);
       }
@@ -1985,6 +2087,7 @@ function copyStyles(targetWindow) {
         body.pip-body.mode-longBreak { background-color: var(--clr-bg-long) !important; }
         :root[data-theme="light"] .progress-ring__circle { stroke: #333 !important; }
         :root[data-theme="light"] #current-task-display { color: #333 !important; background: rgba(0, 0, 0, 0.08) !important; }
+        :root[data-theme="light"] .task-display-pomo { border-left-color: rgba(0, 0, 0, 0.25) !important; }
         
         .timer-section {
             width: 100% !important; 
@@ -2054,7 +2157,25 @@ function copyStyles(targetWindow) {
             display: none !important;
         }
         #current-task-display.has-task {
-            display: block !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 0.45em !important;
+        }
+        .task-display-title {
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+            min-width: 0 !important;
+        }
+        .task-display-pomo {
+            flex-shrink: 0 !important;
+            font-size: 0.85em !important;
+            font-weight: 700 !important;
+            opacity: 0.9 !important;
+            padding-left: 0.45em !important;
+            border-left: 1px solid rgba(255, 255, 255, 0.35) !important;
+            font-variant-numeric: tabular-nums !important;
         }
 
         .pip-overlay {
@@ -2150,6 +2271,7 @@ function copyStyles(targetWindow) {
             }
             #current-task-display {
                 font-size: min(15vh, 8vw, 1.2rem) !important;
+                max-width: 92vw !important;
                 margin: 0 !important;
             }
         }
@@ -2164,22 +2286,33 @@ function updateActiveTaskDisplay() {
   if (!taskEl) {
     taskEl = document.getElementById('current-task-display');
   }
-  if (taskEl) {
-    const titleEl = document.querySelector('.task-item.active .task-title-text');
-    if (titleEl && titleEl.textContent) {
-      taskEl.textContent = titleEl.textContent;
+  if (!taskEl) return;
+  const ownerDoc = taskEl.ownerDocument || document;
+  const isVisibleTask = t => !t.deletedAt && !t.isArchived;
+  const activeTask = (state.activeTaskId ? state.tasks.find(t => t.id === state.activeTaskId && isVisibleTask(t)) : undefined) ?? state.tasks.find(t => t.isActive && isVisibleTask(t));
+  if (activeTask) {
+    const titleText = activeTask.title;
+    const pomoText = activeTask.estPomodoros > 0 ? `${activeTask.actualPomodoros}/${activeTask.estPomodoros}` : `${activeTask.actualPomodoros}`;
+    const existingTitle = taskEl.querySelector('.task-display-title');
+    const existingPomo = taskEl.querySelector('.task-display-pomo');
+    if (existingTitle && existingPomo && existingTitle.textContent === titleText && existingPomo.textContent === pomoText) {
       taskEl.classList.add('has-task');
-    } else {
-      const activeTask = document.querySelector('.task-item.active .task-text');
-      if (activeTask && activeTask.firstChild) {
-        taskEl.textContent = activeTask.firstChild.textContent || '';
-        taskEl.classList.add('has-task');
-      } else {
-        taskEl.textContent = '';
-        taskEl.classList.remove('has-task');
-      }
+      return;
     }
+    const titleSpan = ownerDoc.createElement('span');
+    titleSpan.className = 'task-display-title';
+    titleSpan.textContent = titleText;
+    const pomoSpan = ownerDoc.createElement('span');
+    pomoSpan.className = 'task-display-pomo';
+    pomoSpan.textContent = pomoText;
+    taskEl.replaceChildren(titleSpan, pomoSpan);
+    taskEl.classList.add('has-task');
+    return;
   }
+  if (taskEl.childNodes.length > 0) {
+    taskEl.replaceChildren();
+  }
+  taskEl.classList.remove('has-task');
 }
 
 /**
@@ -2362,72 +2495,9 @@ const replaceElement = (element, { nameAttr, icons, attrs }) => {
  * See the LICENSE file in the root directory of this source tree.
  */
 
-const Bot = [
-  ["path", { d: "M12 8V4H8" }],
-  ["rect", { width: "16", height: "12", x: "4", y: "8", rx: "2" }],
-  ["path", { d: "M2 14h2" }],
-  ["path", { d: "M20 14h2" }],
-  ["path", { d: "M15 13v2" }],
-  ["path", { d: "M9 13v2" }]
-];
-
-/**
- * @license lucide v1.74.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-
 const Clock = [
   ["circle", { cx: "12", cy: "12", r: "10" }],
   ["path", { d: "M12 6v6l4 2" }]
-];
-
-/**
- * @license lucide v1.74.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-
-const CloudUpload = [
-  ["path", { d: "M12 13v8" }],
-  ["path", { d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" }],
-  ["path", { d: "m8 17 4-4 4 4" }]
-];
-
-/**
- * @license lucide v1.74.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-
-const Hourglass = [
-  ["path", { d: "M5 22h14" }],
-  ["path", { d: "M5 2h14" }],
-  ["path", { d: "M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" }],
-  ["path", { d: "M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" }]
-];
-
-/**
- * @license lucide v1.74.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-
-const Palette = [
-  [
-    "path",
-    {
-      d: "M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"
-    }
-  ],
-  ["circle", { cx: "13.5", cy: "6.5", r: ".5", fill: "currentColor" }],
-  ["circle", { cx: "17.5", cy: "10.5", r: ".5", fill: "currentColor" }],
-  ["circle", { cx: "6.5", cy: "12.5", r: ".5", fill: "currentColor" }],
-  ["circle", { cx: "8.5", cy: "7.5", r: ".5", fill: "currentColor" }]
 ];
 
 /**
@@ -2452,9 +2522,9 @@ const PictureInPicture = [
  * See the LICENSE file in the root directory of this source tree.
  */
 
-const Plus = [
-  ["path", { d: "M5 12h14" }],
-  ["path", { d: "M12 5v14" }]
+const User = [
+  ["path", { d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" }],
+  ["circle", { cx: "12", cy: "7", r: "4" }]
 ];
 
 /**
@@ -2496,9 +2566,51 @@ const SkipForward = [
  * See the LICENSE file in the root directory of this source tree.
  */
 
-const User = [
-  ["path", { d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" }],
-  ["circle", { cx: "12", cy: "7", r: "4" }]
+const Hourglass = [
+  ["path", { d: "M5 22h14" }],
+  ["path", { d: "M5 2h14" }],
+  ["path", { d: "M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" }],
+  ["path", { d: "M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" }]
+];
+
+/**
+ * @license lucide v1.74.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+
+const Plus = [
+  ["path", { d: "M5 12h14" }],
+  ["path", { d: "M12 5v14" }]
+];
+
+/**
+ * @license lucide v1.74.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+
+const X = [
+  ["path", { d: "M18 6 6 18" }],
+  ["path", { d: "m6 6 12 12" }]
+];
+
+/**
+ * @license lucide v1.74.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+
+const Bot = [
+  ["path", { d: "M12 8V4H8" }],
+  ["rect", { width: "16", height: "12", x: "4", y: "8", rx: "2" }],
+  ["path", { d: "M2 14h2" }],
+  ["path", { d: "M20 14h2" }],
+  ["path", { d: "M15 13v2" }],
+  ["path", { d: "M9 13v2" }]
 ];
 
 /**
@@ -2526,9 +2638,17 @@ const Volume2 = [
  * See the LICENSE file in the root directory of this source tree.
  */
 
-const X = [
-  ["path", { d: "M18 6 6 18" }],
-  ["path", { d: "m6 6 12 12" }]
+const Palette = [
+  [
+    "path",
+    {
+      d: "M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"
+    }
+  ],
+  ["circle", { cx: "13.5", cy: "6.5", r: ".5", fill: "currentColor" }],
+  ["circle", { cx: "17.5", cy: "10.5", r: ".5", fill: "currentColor" }],
+  ["circle", { cx: "6.5", cy: "12.5", r: ".5", fill: "currentColor" }],
+  ["circle", { cx: "8.5", cy: "7.5", r: ".5", fill: "currentColor" }]
 ];
 
 /**
@@ -2538,65 +2658,34 @@ const X = [
  * See the LICENSE file in the root directory of this source tree.
  */
 
+const CloudUpload = [
+  ["path", { d: "M12 13v8" }],
+  ["path", { d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" }],
+  ["path", { d: "m8 17 4-4 4 4" }]
+];
 
-const createIcons = ({
-  icons = {},
-  nameAttr = "data-lucide",
-  attrs = {},
-  root = document,
-  inTemplates
-} = {}) => {
-  if (!Object.values(icons).length) {
-    throw new Error(
-      "Please provide an icons object.\nIf you want to use all the icons you can import it like:\n `import { createIcons, icons } from 'lucide';\nlucide.createIcons({icons});`"
-    );
-  }
-  if (typeof root === "undefined") {
-    throw new Error("`createIcons()` only works in a browser environment.");
-  }
-  const elementsToReplace = Array.from(root.querySelectorAll(`[${nameAttr}]`));
-  elementsToReplace.forEach((element) => replaceElement(element, { nameAttr, icons, attrs }));
-  if (inTemplates) {
-    const templates = Array.from(root.querySelectorAll("template"));
-    templates.forEach(
-      (template) => createIcons({
-        icons,
-        nameAttr,
-        attrs,
-        root: template.content,
-        inTemplates
-      })
-    );
-  }
-  if (nameAttr === "data-lucide") {
-    const deprecatedElements = root.querySelectorAll("[icon-name]");
-    if (deprecatedElements.length > 0) {
-      console.warn(
-        "[Lucide] Some icons were found with the now deprecated icon-name attribute. These will still be replaced for backwards compatibility, but will no longer be supported in v1.0 and you should switch to data-lucide"
-      );
-      Array.from(deprecatedElements).forEach(
-        (element) => replaceElement(element, { nameAttr: "icon-name", icons, attrs })
-      );
-    }
-  }
+const ICONS = {
+  Clock,
+  PictureInPicture,
+  User,
+  Settings,
+  SkipForward,
+  Hourglass,
+  Plus,
+  X,
+  Bot,
+  Volume2,
+  Palette,
+  CloudUpload
 };
-
 function refreshIcons() {
-  createIcons({
-    icons: {
-      Clock,
-      PictureInPicture,
-      User,
-      Settings,
-      SkipForward,
-      Hourglass,
-      Plus,
-      X,
-      Bot,
-      Volume2,
-      Palette,
-      CloudUpload
-    }
+  const elementsToReplace = document.querySelectorAll('[data-lucide]');
+  Array.from(elementsToReplace).forEach(element => {
+    replaceElement(element, {
+      nameAttr: 'data-lucide',
+      icons: ICONS,
+      attrs: {}
+    });
   });
 }
 
@@ -2682,7 +2771,7 @@ function showLoggedOutView(shouldResetState = false) {
 function updateSyncUI(status) {
   const indicator = elements.syncIndicator;
   if (!indicator) return;
-  indicator.classList.remove('syncing', 'synced', 'error');
+  indicator.classList.remove('sync-active', 'syncing', 'synced', 'error');
   if (status === 'syncing') {
     indicator.textContent = 'Syncing...';
     indicator.classList.add('syncing');
@@ -2782,6 +2871,7 @@ async function signOut() {
 // Setup Event Bridges
 timerEvents.onPomodoroComplete = () => {
   updateTaskPomodoros();
+  updateActiveTaskDisplay();
   updateStatsUI();
 };
 timerEvents.onPomodoroStart = async () => {
@@ -2790,6 +2880,7 @@ timerEvents.onPomodoroStart = async () => {
     const wantsToSelect = await customConfirm(`No task selected. Start working on "${task.title}"?`);
     if (wantsToSelect) {
       setActiveTask(task.id);
+      updateActiveTaskDisplay();
     }
     return true;
   } else {
@@ -2835,8 +2926,49 @@ elements.form.addEventListener('submit', e => {
     updateActiveTaskDisplay();
   }
 });
+function focusTaskEditButton(taskId) {
+  const editBtn = elements.taskList.querySelector(`[data-action="edit"][data-id="${taskId}"]`);
+  editBtn?.focus();
+}
+function submitTaskEdit(taskId) {
+  const formEl = elements.taskList.querySelector(`.task-edit-form[data-edit-id="${taskId}"]`);
+  if (!formEl) return;
+  const titleInput = formEl.querySelector('.task-edit-title-input');
+  const estInput = formEl.querySelector('.task-edit-est-input');
+  if (!titleInput || !estInput) return;
+  const ok = updateTask(taskId, titleInput.value, estInput.value);
+  if (!ok) {
+    titleInput.focus();
+    titleInput.classList.add('invalid');
+    titleInput.setAttribute('aria-invalid', 'true');
+    return;
+  }
+  updateActiveTaskDisplay();
+  focusTaskEditButton(taskId);
+}
 elements.taskList.addEventListener('click', async e => {
   const target = e.target;
+  const editBtn = target.closest('[data-action="edit"]');
+  if (editBtn && editBtn.dataset.id) {
+    closeCategoryPicker();
+    startEditingTask(editBtn.dataset.id);
+    return;
+  }
+  const saveEditBtn = target.closest('[data-action="save-edit"]');
+  if (saveEditBtn && saveEditBtn.dataset.id) {
+    submitTaskEdit(saveEditBtn.dataset.id);
+    return;
+  }
+  const cancelEditBtn = target.closest('[data-action="cancel-edit"]');
+  if (cancelEditBtn) {
+    const editingId = getEditingTaskId();
+    cancelEditingTask();
+    if (editingId) focusTaskEditButton(editingId);
+    return;
+  }
+  if (target.closest('.task-edit-form')) {
+    return;
+  }
   const categoryBtn = target.closest('[data-action="change-category"]');
   if (categoryBtn && categoryBtn.dataset.id) {
     showCategoryPicker(categoryBtn, categoryBtn.dataset.id);
@@ -2861,6 +2993,29 @@ elements.taskList.addEventListener('click', async e => {
     return;
   }
 });
+elements.taskList.addEventListener('keydown', e => {
+  if (e.isComposing) return;
+  const editingId = getEditingTaskId();
+  if (!editingId) return;
+  const target = e.target;
+  if (!target.closest('.task-edit-form')) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    submitTaskEdit(editingId);
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    cancelEditingTask();
+    focusTaskEditButton(editingId);
+  }
+});
+elements.taskList.addEventListener('input', e => {
+  const target = e.target;
+  if (target.classList.contains('task-edit-title-input')) {
+    target.classList.remove('invalid');
+    target.removeAttribute('aria-invalid');
+  }
+});
 
 // ... Settings Event Listeners ...
 elements.settingsBtn.addEventListener('click', () => toggleSettingsModal(true));
@@ -2869,7 +3024,7 @@ document.getElementById('cancel-settings-btn')?.addEventListener('click', () => 
 document.getElementById('test-alarm-btn')?.addEventListener('click', () => {
   const sound = elements.inputs.alarmSound.value;
   const parsedVol = parseInt(elements.inputs.volume.value, 10);
-  const volume = Number.isNaN(parsedVol) ? 50 : parsedVol;
+  const volume = clampFiniteInt(parsedVol, 0, 100, 50);
   previewAlarm(sound, volume);
 });
 elements.saveSettingsBtn.addEventListener('click', () => {
@@ -2909,9 +3064,7 @@ function showCategoryPicker(anchorEl, taskId) {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'category-picker-item';
-    const safeName = escapeHtml(cat.name);
-    const safeColor = sanitizeHexColor(cat.color);
-    item.innerHTML = `<span class="category-dot" style="background-color: ${safeColor}"></span><span>${safeName}</span>`;
+    item.innerHTML = renderCategoryLabelHtml(cat.name, cat.color);
     item.onclick = e => {
       e.stopPropagation();
       updateTaskCategory(taskId, cat.id);
@@ -3126,6 +3279,12 @@ document.addEventListener('keydown', e => {
     if (isAuthOpen) toggleAuthModal(false);
     if (isCategoryOpen) closeCategoryModal();
     if (isArchiveOpen) elements.archiveModal.classList.add('hidden');
+    if (!isSettingsOpen && !isAuthOpen && !isCategoryOpen && !isArchiveOpen && getEditingTaskId()) {
+      const editingId = getEditingTaskId();
+      cancelEditingTask();
+      if (editingId) focusTaskEditButton(editingId);
+      return;
+    }
   }
 
   // Keyboard Shortcuts (only if not typing and no modifier keys and no modal open)
