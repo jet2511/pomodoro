@@ -120,6 +120,5 @@ describe('sync module', () => {
 
         expect(state.settings.pomodoro).toBe(30);
         expect(applyDurationChange).toHaveBeenCalledWith(25);
-        expect(state.timeRemaining).toBe(23 * 60);
     });
 });

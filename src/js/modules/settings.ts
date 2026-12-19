@@ -37,7 +37,10 @@ export function saveSettings(): void {
     state.settings.autoStartPomodoros = elements.inputs.autoStartPomodoros.checked;
     state.settings.alarmSound = elements.inputs.alarmSound.value as 'bell' | 'bird' | 'digital';
     state.settings.tickingSound = elements.inputs.tickingSound.value as 'none' | 'tick' | 'rain';
-    state.settings.volume = parseInt(elements.inputs.volume.value);
+    const parsedVolume = parseInt(elements.inputs.volume.value, 10);
+    state.settings.volume = Number.isFinite(parsedVolume)
+        ? Math.min(100, Math.max(0, parsedVolume))
+        : state.settings.volume;
     state.settings.darkMode = elements.inputs.darkMode.checked;
 
     saveStateSettings();

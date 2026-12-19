@@ -121,8 +121,12 @@ export function applyDurationChange(previousMinutes: number): void {
     if (state.isRunning || state.settings[state.mode] === previousMinutes) return;
     const untouched = state.timeRemaining === previousMinutes * 60;
     if (untouched) {
-        // Never cancel a pending auto-start countdown due to a settings/sync update
-        if (autoStartTimeoutId !== null) return;
+        if (autoStartTimeoutId !== null) {
+            // Update the upcoming auto-start session's duration without cancelling the countdown
+            state.timeRemaining = state.settings[state.mode] * 60;
+            updateDisplay();
+            return;
+        }
         void setMode(state.mode);
     } else {
         updateDisplay();

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { state, resetLocalState, saveSettings } from '../../src/js/modules/state';
+import { state, resetLocalState, saveSettings, loadSettings } from '../../src/js/modules/state';
 
 describe('state module', () => {
     beforeEach(() => {
@@ -36,5 +36,28 @@ describe('state module', () => {
             setItemSpy.mockRestore();
             errorSpy.mockRestore();
         }
+    });
+
+    it('sanitizes and clamps invalid localStorage settings in loadSettings', () => {
+        resetLocalState();
+        localStorage.setItem('pomodoro_settings', JSON.stringify({
+            settings: {
+                pomodoro: 120,
+                shortBreak: 0,
+                volume: 250,
+                alarmSound: 'unknown',
+                darkMode: 'invalid',
+            },
+            focusHistory: { '2026-12-19': { seconds: 1500, pomodoros: 1 } },
+        }));
+
+        loadSettings();
+
+        expect(state.settings.pomodoro).toBe(90);
+        expect(state.settings.shortBreak).toBe(1);
+        expect(state.settings.volume).toBe(100);
+        expect(state.settings.alarmSound).toBe('bell');
+        expect(state.settings.darkMode).toBe(true);
+        expect(state.focusHistory['2026-12-19']).toEqual({ seconds: 1500, pomodoros: 1 });
     });
 });

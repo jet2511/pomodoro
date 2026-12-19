@@ -1,6 +1,6 @@
 import { User } from 'firebase/auth';
 import { getDbRef, initFirestore } from './firebase';
-import { state } from './state';
+import { state, sanitizeSettings } from './state';
 import { Settings } from '../types/index';
 import { elements } from './elements';
 import { saveTasks, renderTasks, renderArchiveModal } from './tasks';
@@ -76,32 +76,7 @@ export async function syncDataToCloud(user: User): Promise<void> {
     }
 }
 
-const VALID_ALARM_SOUNDS = new Set<Settings['alarmSound']>(['bell', 'bird', 'digital']);
-const VALID_TICKING_SOUNDS = new Set<Settings['tickingSound']>(['none', 'tick', 'rain']);
-
-function clampFiniteInt(value: unknown, min: number, max: number, fallback: number): number {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
-    return Math.min(max, Math.max(min, Math.round(value)));
-}
-
-export function mergeRemoteSettings(current: Settings, incoming: Record<string, unknown>): Settings {
-    return {
-        pomodoro: clampFiniteInt(incoming.pomodoro, 1, 90, current.pomodoro),
-        shortBreak: clampFiniteInt(incoming.shortBreak, 1, 30, current.shortBreak),
-        longBreak: clampFiniteInt(incoming.longBreak, 1, 60, current.longBreak),
-        longBreakInterval: clampFiniteInt(incoming.longBreakInterval, 1, 10, current.longBreakInterval),
-        autoStartBreaks: typeof incoming.autoStartBreaks === 'boolean' ? incoming.autoStartBreaks : current.autoStartBreaks,
-        autoStartPomodoros: typeof incoming.autoStartPomodoros === 'boolean' ? incoming.autoStartPomodoros : current.autoStartPomodoros,
-        alarmSound: VALID_ALARM_SOUNDS.has(incoming.alarmSound as Settings['alarmSound'])
-            ? (incoming.alarmSound as Settings['alarmSound'])
-            : current.alarmSound,
-        tickingSound: VALID_TICKING_SOUNDS.has(incoming.tickingSound as Settings['tickingSound'])
-            ? (incoming.tickingSound as Settings['tickingSound'])
-            : current.tickingSound,
-        volume: clampFiniteInt(incoming.volume, 0, 100, current.volume),
-        darkMode: typeof incoming.darkMode === 'boolean' ? incoming.darkMode : current.darkMode,
-    };
-}
+export const mergeRemoteSettings: (current: Settings, incoming: Record<string, unknown>) => Settings = sanitizeSettings;
 
 export async function setupRealtimeSync(user: User): Promise<void> {
     if (!user) return;
